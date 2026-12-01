@@ -45,7 +45,7 @@ WORK = _pick_work_dir()
 WORK.mkdir(parents=True, exist_ok=True)
 # Version du MOTEUR : renvoyée à la fin du rendu pour vérifier que le serveur qui tourne est bien à jour
 # (dessins en parallèle). Si le popup n'affiche PAS cette version, c'est qu'un ancien moteur est resté actif.
-SERVER_VERSION = "s68-calibrage-rapide"
+SERVER_VERSION = "s71g-parametres-rubriques"
 _LAST_ENC = "?"   # dernier encodeur vidéo utilisé (h264_videotoolbox = GPU, libx264 = CPU)
 _LAST_WM = "?"    # dernier état filigrane : on=incrusté · none=aucun wm.png · fail=échec (vidéo d'origine gardée)
 _LAST_WMERR = ""  # dernière erreur ffmpeg du filigrane (diagnostic)
@@ -242,7 +242,7 @@ def license_activate(code: str = Form(...)):
         r = _lic_post("/rpc/mlz_activate", {"p_code": code.strip().upper(), "p_machine_id": mid, "p_machine_name": _plat.node()})
     except Exception:
         return JSONResponse({"ok": False, "error": "serveur_injoignable"}, status_code=503)
-    if r.get("ok"): _lic_save({"code": code.strip().upper(), "mid": mid})
+    if r.get("ok"): _lic_save({"code": code.strip().upper(), "mid": mid, "tier": (r.get("tier") or "pro")})
     return r
 
 @app.post("/license/trial")
@@ -254,7 +254,7 @@ def license_trial(email: str = Form(...)):
     except Exception:
         return JSONResponse({"ok": False, "error": "serveur_injoignable"}, status_code=503)
     if r.get("ok"):
-        _lic_save({"code": r.get("code"), "mid": mid, "trial": True})
+        _lic_save({"code": r.get("code"), "mid": mid, "trial": True, "tier": (r.get("tier") or "pro")})
     return r
 
 @app.get("/license/status")
@@ -263,10 +263,13 @@ def license_status():
     code = _lic_load().get("code")
     if not code: return {"ok": False, "error": "non_active"}
     try:
-        return _lic_post("/rpc/mlz_check", {"p_code": code, "p_machine_id": _machine_id()})
+        r = _lic_post("/rpc/mlz_check", {"p_code": code, "p_machine_id": _machine_id()})
+        # s69 : on mémorise l'offre (essentiel / pro) pour le mode hors-ligne
+        if isinstance(r, dict) and r.get("ok"): _lic_save({"tier": (r.get("tier") or "pro")})
+        return r
     except Exception:
         # tolérance hors-ligne : déjà activé -> on laisse travailler (l'annulation sera vue au retour du réseau)
-        return {"ok": True, "offline": True}
+        return {"ok": True, "offline": True, "tier": (_lic_load().get("tier") or "pro")}
 
 @app.post("/license/release")
 def license_release():
@@ -4681,6 +4684,7 @@ def _seg_plan(d, segs, nframes):
     return pieces, len(real_ov)
 
 _SEG_STATE = {"gpu_bad": False, "hw_bad": False}
+_SEG_STALL = [90]   # s70d : délai « bloqué » d'une pièce (allongé pour la reprise des pièces ratées)
 _SEG_PROG = {}   # s64 : progression du rendu par segments (par dossier de session) -> barre 0-100 % dans l'app
 
 def _seg_ov_list(d, i0, n, fps, k):
@@ -4855,7 +4859,7 @@ def _seg_piece_run1(ff, pc, d, w, h, fps, vc, wm, vkey):
         try:
             if os.path.exists(out): os.remove(out)
         except Exception: pass
-        r = _run_cancelable(cmd, timeout=1800, watch=out, stall=90)
+        r = _run_cancelable(cmd, timeout=1800, watch=out, stall=_SEG_STALL[0])
         if _STOP_ALL:
             return False, "stop"
         if os.path.exists(out) and os.path.getsize(out) > 500 and _out_ok(out, exp):
@@ -4954,22 +4958,37 @@ def _render_segments(d, vkey, w, h, fps, ext, nframes, segs):
         return None, "pièce 1 : " + (err or "?")
     globals()["_LAST_ENC"] = vc[1] + ("+wm" if wm else "")
     rest = [pieces[k] for k in order[1:]]
-    fails = []; _tt = {"match": 0.0, "still": 0.0, "seq": 0.0}
+    fails = []; failed_pcs = []; _tt = {"match": 0.0, "still": 0.0, "seq": 0.0}
+    _SEG_STALL[0] = 90
     def _job(pc):
-        if _STOP_ALL or fails:
+        if _STOP_ALL:
             return
         _t0 = _tm.time()
         ok, e = _seg_piece_run(ff, pc, d, w, h, fps, vc, wm, vkey)
         _tt[pc["t"]] = _tt.get(pc["t"], 0.0) + (_tm.time() - _t0)
         if not ok:
-            fails.append("pièce %d (%s) : %s" % (pc["k"], pc["t"], e))
+            fails.append("pièce %d (%s) : %s" % (pc["k"], pc["t"], e)); failed_pcs.append(pc)
     nw = 4 if vc[1] == "h264_videotoolbox" else max(2, min(4, (os.cpu_count() or 4) // 2))
     with ThreadPoolExecutor(max_workers=nw) as ex:
         list(ex.map(_job, rest))
     if _STOP_ALL:
         return None, "stop"
-    if fails:
-        return None, fails[0][-400:]
+    # s70d : quelques pièces ratées (ordinateur saturé, 4 en parallèle) ne font plus tout recommencer en mode lent :
+    # on les REFAIT une par une, en mode classique, avec plus de patience. Échec seulement si elles ratent encore.
+    if failed_pcs:
+        print("rendu segments : %d pièce(s) ratée(s) -> reprise une par une" % len(failed_pcs), flush=True)
+        _SEG_STATE["gpu_bad"] = True; _SEG_STATE["hw_bad"] = True; _SEG_STALL[0] = 240
+        still = []
+        for pc in failed_pcs:
+            if _STOP_ALL:
+                return None, "stop"
+            ok, e = _seg_piece_run(ff, pc, d, w, h, fps, vc, wm, vkey)
+            if not ok:
+                still.append("pièce %d (%s) : %s" % (pc["k"], pc["t"], e))
+        _SEG_STALL[0] = 90
+        if still:
+            return None, still[0][-400:]
+        print("rendu segments : reprise OK (%d pièce(s) refaite(s))" % len(failed_pcs), flush=True)
     t1 = _tm.time()
     print("rendu segments : temps cumulés match %.0f s · gels %.0f s · suites %.0f s (%d en parallèle)%s" %
           (_tt.get("match", 0), _tt.get("still", 0), _tt.get("seq", 0), nw,
