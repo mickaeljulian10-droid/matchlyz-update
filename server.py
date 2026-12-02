@@ -8,6 +8,18 @@ Tourne 100% en local. On analyse une PLAGE de temps choisie (une action), pas to
 
 import os, re, json, uuid, threading, traceback, subprocess, asyncio, shutil, time
 from pathlib import Path
+import sys as _sys0
+# s73 WINDOWS : sous Windows, la sortie du moteur (tuyau vers l'app) est en cp1252. Un simple print
+# contenant « ✅ » ou « → » levait alors une ERREUR -> ex. « PnLCalib chargé ✅ » faisait croire que le
+# modèle de calibrage n'avait pas pu se charger -> Suivi IA sans PnLCalib -> 0 ancre valide -> arrêt au
+# « recalage des lignes ». On passe la sortie en UTF-8 (caractère inconnu = remplacé, jamais d'erreur).
+for _st0 in (_sys0.stdout, _sys0.stderr):
+    try: _st0.reconfigure(encoding="utf-8", errors="replace")
+    except Exception: pass
+_IS_WIN = (_sys0.platform == "win32")
+if _IS_WIN:
+    # torch + autres bibliothèques peuvent charger 2 fois OpenMP sous Windows -> abandon brutal du moteur.
+    os.environ.setdefault("KMP_DUPLICATE_LIB_OK", "TRUE")
 
 from fastapi import FastAPI, UploadFile, File, Form
 from fastapi.responses import HTMLResponse, JSONResponse, FileResponse, PlainTextResponse
@@ -45,7 +57,7 @@ WORK = _pick_work_dir()
 WORK.mkdir(parents=True, exist_ok=True)
 # Version du MOTEUR : renvoyée à la fin du rendu pour vérifier que le serveur qui tourne est bien à jour
 # (dessins en parallèle). Si le popup n'affiche PAS cette version, c'est qu'un ancien moteur est resté actif.
-SERVER_VERSION = "s71g-parametres-rubriques"
+SERVER_VERSION = "s73-windows-suivi"
 _LAST_ENC = "?"   # dernier encodeur vidéo utilisé (h264_videotoolbox = GPU, libx264 = CPU)
 _LAST_WM = "?"    # dernier état filigrane : on=incrusté · none=aucun wm.png · fail=échec (vidéo d'origine gardée)
 _LAST_WMERR = ""  # dernière erreur ffmpeg du filigrane (diagnostic)
@@ -404,7 +416,96 @@ def _gpu_free():
             torch.mps.synchronize(); torch.mps.empty_cache()
     except Exception:
         pass
+# s73 — PC WINDOWS SANS CARTE NVIDIA : PyTorch y tourne sur le PROCESSEUR seul (le Mac, lui, utilise le
+# Neural Engine). Le détecteur joueurs y était donc 10 à 30x plus lent. Deux remèdes :
+#  1) OpenVINO (Intel) : même modèle, exécuté 2 à 4x plus vite sur processeur Intel/AMD (et sur la puce
+#     graphique Intel intégrée si présente). Préparé UNE fois en arrière-plan (~1 min), puis réutilisé.
+#  2) en attendant / à défaut : détection à 640 au lieu de 960 sur processeur (~2x plus rapide).
+_OV_PLAYER = ("yolo11m.pt", 960)
+_OV_LOCK = threading.Lock()
+_OV_STATE = {"msg": ""}
+def _ov_dir(p=None):
+    return BASE / (os.path.splitext(os.path.basename(p or _OV_PLAYER[0]))[0] + "_openvino_model")
+def _ov_ready():
+    try:
+        d = _ov_dir()
+        return d.is_dir() and (d / ".mlz_ok").exists() and any(d.glob("*.xml"))
+    except Exception:
+        return False
+def _ov_available():
+    try:
+        import importlib.util as _iu
+        return _iu.find_spec("openvino") is not None
+    except Exception:
+        return False
+def _ov_prepare():
+    """Exporte UNE FOIS le détecteur joueurs vers OpenVINO, puis le VALIDE (chargement + 1 détection)."""
+    with _OV_LOCK:
+        if _ov_ready(): return True
+        if not _ov_available(): return False
+        try:
+            from ultralytics import YOLO
+            pt = BASE / _OV_PLAYER[0]
+            if not pt.exists():
+                _OV_STATE["msg"] = "modèle %s absent" % _OV_PLAYER[0]; return False
+            _OV_STATE["msg"] = "préparation…"
+            print("Accélération PC : préparation du détecteur joueurs OpenVINO (une seule fois, ~1 min)…", flush=True)
+            outp = YOLO(str(pt)).export(format="openvino", imgsz=_OV_PLAYER[1], half=False, dynamic=False, verbose=False)
+            d = _ov_dir()
+            if outp and os.path.isdir(str(outp)):
+                d = Path(str(outp))
+            import numpy as _np
+            m = YOLO(str(d), task="detect")
+            m.predict(_np.zeros((540, 960, 3), dtype="uint8"), imgsz=_OV_PLAYER[1], verbose=False)
+            (_ov_dir() if _ov_dir().is_dir() else d).joinpath(".mlz_ok").write_text("ok")
+            _OV_STATE["msg"] = "prêt"
+            print("Accélération PC : détecteur joueurs OpenVINO PRÊT ✅ ->", d.name, flush=True)
+            return _ov_ready()
+        except Exception as e:
+            _OV_STATE["msg"] = "échec : %s" % e
+            print("Accélération PC (OpenVINO) indisponible :", e, flush=True)
+            return False
+def _ov_bg_prepare():
+    """Windows : en arrière-plan, installe OpenVINO (si absent) puis prépare le détecteur accéléré.
+    Ne fait RIEN si une carte NVIDIA est utilisée (déjà rapide) ou si c'est déjà prêt."""
+    try:
+        time.sleep(25)
+        if pick_device() != "cpu" or _ov_ready():
+            return
+        if not _ov_available():
+            mk = BASE / ".ov_pip_try"
+            try:
+                if mk.exists() and (time.time() - mk.stat().st_mtime) < 86400:
+                    return   # déjà tenté il y a moins de 24 h
+                mk.write_text(str(time.time()))
+            except Exception:
+                pass
+            _OV_STATE["msg"] = "installation d'OpenVINO…"
+            print("Accélération PC : installation d'OpenVINO en arrière-plan…", flush=True)
+            _kw = {}
+            if _IS_WIN:
+                _kw["creationflags"] = getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000)
+            r = subprocess.run([_sys0.executable, "-m", "pip", "install", "--disable-pip-version-check", "-q",
+                                "openvino>=2024.0.0"], capture_output=True, timeout=1800, **_kw)
+            if r.returncode != 0:
+                _OV_STATE["msg"] = "installation OpenVINO échouée"
+                print("Accélération PC : installation OpenVINO échouée :", (r.stderr or b"")[-300:], flush=True)
+                return
+            try:
+                import importlib as _il; _il.invalidate_caches()
+            except Exception:
+                pass
+        _ov_prepare()
+    except Exception as e:
+        print("Accélération PC :", e, flush=True)
+
 def get_player_model():
+    try:   # s73 : l'accélération OpenVINO vient d'être prête -> on quitte le modèle PyTorch-processeur
+        _m0 = _PLAYER_MODEL.get("m")
+        if _m0 is not None and getattr(_m0, "_cpu_pt", False) and _ov_ready():
+            _PLAYER_MODEL.pop("m", None)
+    except Exception:
+        pass
     if "m" not in _PLAYER_MODEL:
         from ultralytics import YOLO
         mdl = None
@@ -425,18 +526,30 @@ def get_player_model():
                     print("CoreML chargement echec (", c, "), repli :", e); mdl = None
         # 2) repli PyTorch — modèle MODÉRÉ (yolo11m @ 960) : yolov8x @ 1280 faisait planter le GPU Metal d'un
         #    M1 8 Go (tampon de commandes corrompu). yolo11m est ~3x plus léger et tient sur ce GPU. Replis plus légers.
+        _dev0 = pick_device()
+        if mdl is None and _dev0 == "cpu" and _ov_ready():
+            try:
+                _d = _ov_dir()
+                mdl = YOLO(str(_d), task="detect"); mdl._coreml = False; mdl._nodev = True; mdl._ov = True
+                mdl._imgsz = _OV_PLAYER[1]; mdl._pcls = [0]
+                print("Suivi joueur : OpenVINO (PC accéléré) ->", _d.name, "@", _OV_PLAYER[1], flush=True)
+            except Exception as e:
+                print("OpenVINO chargement échec, repli PyTorch :", e, flush=True); mdl = None
         if mdl is None:
             for p, sz in (("yolo11m.pt", 960), ("yolov8m.pt", 960), ("yolo11s.pt", 640), ("yolov8n.pt", 640)):
                 try:
+                    if _dev0 == "cpu": sz = min(sz, 640)   # s73 : processeur seul -> 640 (~2x plus rapide)
                     mdl = YOLO(p); mdl._coreml = False; mdl._imgsz = sz; mdl._pcls = [0]
-                    print("Suivi joueur : PyTorch ->", p, "@", sz, "(", pick_device(), ")"); break
+                    mdl._cpu_pt = (_dev0 == "cpu")
+                    print("Suivi joueur : PyTorch ->", p, "@", sz, "(", _dev0, ")"); break
                 except Exception as e:
                     print("PT chargement echec (", p, "):", e); mdl = None
         _PLAYER_MODEL["m"] = mdl
     return _PLAYER_MODEL["m"]
+_DET_SPEED = [0, 0.0]
 def _pred_kw(model, imgsz, device):
     sz = getattr(model, "_imgsz", None) or imgsz
-    if getattr(model, "_coreml", False):
+    if getattr(model, "_coreml", False) or getattr(model, "_nodev", False):
         return dict(imgsz=sz)
     return dict(imgsz=sz, device=device)
 
@@ -1005,7 +1118,8 @@ def get_pnl():
         _PNL = dict(m=m, ml=ml, dev=dev, Cal=FramebyFrameCalib, kw=keypoint_world_coords_2D,
                     kpf=get_keypoints_from_heatmap_batch_maxpool, kpf_l=get_keypoints_from_heatmap_batch_maxpool_l,
                     complete=complete_keypoints, c2d=coords_to_dict)
-        print("PnLCalib chargé ✅")
+        try: print("PnLCalib chargé ✅ (appareil : %s)" % dev, flush=True)
+        except Exception: pass
         return _PNL
     except Exception as e:
         import traceback; traceback.print_exc(); _PNL = False; return False
@@ -1276,7 +1390,7 @@ def _cdiag(s):
     try: print(s, flush=True)
     except Exception: pass
     try:
-        with open(str(BASE / "calib_diag.log"), "a") as _f:
+        with open(str(BASE / "calib_diag.log"), "a", encoding="utf-8") as _f:
             import time as _t; _f.write(_t.strftime("%H:%M:%S ") + str(s) + "\n")
     except Exception: pass
 
@@ -1389,6 +1503,24 @@ def pnl_field_pts(im, kp_th=0.3434, line_th=0.7867, refine=True):
         return out
     except Exception as e:
         import traceback; traceback.print_exc(); return None
+
+def _pts_field_H(pts, corners_f):
+    """s73 : homographie terrain(m) -> image normalisée depuis les points renvoyés par field_pts.
+    PnLCalib renvoie les 4 COINS dans l'ordre ; le repli YOLO-pose renvoie d'AUTRES points du terrain
+    (surfaces, rond central…) -> avant, on les prenait pour les 4 coins = terrain aberrant = ancre rejetée."""
+    import numpy as np, cv2
+    try:
+        if len(pts) >= 4 and all(abs(float(pts[k]["f"][0]) - corners_f[k][0]) < 1e-3 and abs(float(pts[k]["f"][1]) - corners_f[k][1]) < 1e-3 for k in range(4)):
+            src = np.array([list(corners_f[k]) for k in range(4)], dtype="float32")
+            dst = np.array([[pts[k]["i"][0], pts[k]["i"][1]] for k in range(4)], dtype="float32")
+            return cv2.getPerspectiveTransform(src, dst)
+        F = np.array([[float(p["f"][0]), float(p["f"][1])] for p in pts], dtype="float32")
+        I = np.array([[float(p["i"][0]), float(p["i"][1])] for p in pts], dtype="float32")
+        if len(F) < 4: return None
+        Hm, _m = cv2.findHomography(F, I, cv2.RANSAC if len(F) > 4 else 0, 0.01)
+        return Hm
+    except Exception:
+        return None
 
 def field_pts(im, minp=15, refine=True):
     """Calibration : PnLCalib (fort) en priorité, sinon repli YOLO-pose 32 points."""
@@ -1858,8 +1990,17 @@ def run_track1(job_id, video_path, t0s, t1s, seedx, seedy, model_name, imgsz, co
                 raw = _DET_CACHE.get(ckey)
             if raw is None:
                 _cf = min(float(conf), 0.18)
+                _td0 = time.perf_counter()
                 with _INFER_LOCK:
                     r = det_model.predict(im, conf=_cf, classes=getattr(det_model, "_pcls", [0]), verbose=False, **_pred_kw(det_model, imgsz, device))[0]; _gpu_sync()
+                try:   # s73 : vitesse réelle du détecteur (diagnostic PC lent)
+                    _dst = _DET_SPEED; _dst[0] += 1; _dst[1] += time.perf_counter() - _td0
+                    if _dst[0] in (3, 40) or _dst[0] % 200 == 0:
+                        _tlog("DETECT vitesse : %.0f ms/image (moyenne sur %d) — modèle %s @%s, appareil %s"
+                              % (1000.0 * _dst[1] / _dst[0], _dst[0], ("OpenVINO" if getattr(det_model, "_ov", False) else ("CoreML" if getattr(det_model, "_coreml", False) else "PyTorch")),
+                                 getattr(det_model, "_imgsz", imgsz), device))
+                except Exception:
+                    pass
                 raw = r.boxes.xywh.cpu().tolist() if (r.boxes is not None) else []
                 if ckey is not None:
                     if len(_DET_CACHE) > 8000:
@@ -4703,7 +4844,7 @@ def _seg_ov_list(d, i0, n, fps, k):
             j += 1
         ents.append(("o%06d.png" % i, (j - i) / float(fps))); i = j
     lst = d / ("ov_%05d.txt" % k)
-    with open(lst, "w") as f:
+    with open(lst, "w", encoding="utf-8") as f:
         f.write("ffconcat version 1.0\n")
         for nm, du in ents:
             f.write("file '%s'\nduration %.6f\n" % (nm, du))
@@ -4994,7 +5135,7 @@ def _render_segments(d, vkey, w, h, fps, ext, nframes, segs):
           (_tt.get("match", 0), _tt.get("still", 0), _tt.get("seq", 0), nw,
            " · GPU refusé" if _SEG_STATE["gpu_bad"] else ""), flush=True)
     lst = d / "segs.txt"
-    with open(lst, "w") as f:
+    with open(lst, "w", encoding="utf-8") as f:
         for pc in pieces:
             f.write("file '%s'\n" % os.path.abspath(str(d / ("q_%05d.mp4" % pc["k"]))).replace("'", "'\\''"))
     out = d / ("seg_out." + ext)
@@ -5312,7 +5453,7 @@ def _turbo_concat(d, fps, ext, total_n=0):
     have_audio = audio.exists()
     lst = d / "concat.txt"
     try:
-        with open(lst, "w") as f:
+        with open(lst, "w", encoding="utf-8") as f:
             for p in pieces:
                 f.write("file '%s'\n" % os.path.abspath(p).replace("\\", "/"))
     except Exception as e:
@@ -5422,7 +5563,7 @@ def _render_turbo_build(d, vkey, w, h, fps, ext, runs):
     # liste de concat
     lst = d / "concat.txt"
     try:
-        with open(lst, "w") as f:
+        with open(lst, "w", encoding="utf-8") as f:
             for p in pieces:
                 f.write("file '%s'\n" % os.path.abspath(p).replace("\\", "/"))
     except Exception as e:
@@ -6590,6 +6731,11 @@ def calibrate_smart(vkey: str = Form(...), t0: float = Form(0.0), t1: float = Fo
             return cv2.VideoCapture(_p)
         _tA = _time.perf_counter(); _anc_errs = []; _snap_res = []
         _cdiag("\n===== NOUVEAU CALIBRAGE  vkey=%s  t0=%.1f t1=%.1f =====" % (os.path.basename(vp), t0, t1))
+        try:
+            _pp = get_pnl()
+            _cdiag("  plate-forme=%s  appareil IA=%s  PnLCalib=%s" % (_sys0.platform, pick_device(), ("OK" if _pp else "INDISPONIBLE (repli YOLO)")))
+        except Exception:
+            pass
         _cp(pid, 2, "préparation…")
         cap = _VC(vp); fps = cap.get(cv2.CAP_PROP_FPS) or 25.0
         total = int(cap.get(cv2.CAP_PROP_FRAME_COUNT) or 0); dur = (total / fps) if fps else 0
@@ -6748,9 +6894,9 @@ def calibrate_smart(vkey: str = Form(...), t0: float = Form(0.0), t1: float = Fo
                 err = globals().get("_PNL_ERR")
                 if err is not None: _anc_errs.append(float(err))
                 aconf = max(0.05, min(1.0, 1.0 - (err if err is not None else 8.0) / 30.0))
-                src = np.array([list(corners_f[k]) for k in range(4)], dtype="float32")
-                dst = np.array([[pts[k]["i"][0], pts[k]["i"][1]] for k in range(4)], dtype="float32")
-                Hf = cv2.getPerspectiveTransform(src, dst)  # terrain(m) -> image normalisée
+                Hf = _pts_field_H(pts, corners_f)  # terrain(m) -> image normalisée (s73 : 4 coins OU points quelconques)
+                if Hf is None:
+                    continue
                 cs = np.array([[[float(_aph(Hf, c[0], c[1])[0]) * Ws,
                                  float(_aph(Hf, c[0], c[1])[1]) * Hs] for c in corners_f]], dtype="float32")
                 if _quad_ok(cs[0], Ws, Hs) and _terrain_plausible(cs[0], Ws, Hs):
@@ -6758,6 +6904,8 @@ def calibrate_smart(vkey: str = Form(...), t0: float = Form(0.0), t1: float = Fo
                 elif _quad_ok(cs[0], Ws, Hs):
                     _cdiag("    ancre @%.1fs REJETÉE (terrain aberrant : inversé/démesuré)" % (times[idx] + T_OFF))
         cap2.release(); _tAnc = _time.perf_counter()
+        try: _pre_full.clear()   # s73 : images pleine taille des ancres plus utiles -> mémoire rendue avant le recalage
+        except Exception: pass
         try:
             _na = max(1, _ai)
             print("  DÉTAIL moyen par ancre : préparation %.2fs | IA points %.2fs | IA lignes %.2fs | post %.2fs | calcul terrain %.2fs  (lecture images %.1fs au total)"
@@ -6805,57 +6953,65 @@ def calibrate_smart(vkey: str = Form(...), t0: float = Form(0.0), t1: float = Fo
         emit_idx = sorted(set(eidx) | set(anc_idx))
         print("  recalage lignes : %d images à traiter…" % len(emit_idx), flush=True)
         cap4 = _VC(vp); out = []; _degen = 0; _ei = 0
+        _snap_err = 0
         for i in emit_idx:
             _ei += 1
             if pid: _cp(pid, 90 + int(9 * _ei / max(1, len(emit_idx))), "recalage lignes…")
-            dt = None
-            if i in _pre_small:
-                small = _pre_small[i]; dt = _white_dt(small)
-            else:
-                cap4.set(cv2.CAP_PROP_POS_MSEC, times[i] * 1000.0); okf, fr = cap4.read()
-                if okf:
-                    small = cv2.resize(fr, (Ws, Hs)) if fr.shape[1] != Ws else fr
-                    dt = _white_dt(small)
-            # CANDIDATS : les 2 ancres qui encadrent le mieux l'image. On propage depuis chacune, on
-            # recale sur les lignes, et on GARDE la meilleure (résidu le plus faible) -> corrige la dérive
-            # héritée d'un seul côté (médiane en biais / touche qui déborde sur les images faibles).
-            corners_px = None; conf = 0.0; _bres = None; _best_cpx0 = None
-            for (aidx, cs, aconf) in sorted(anchors, key=lambda an: abs(an[0] - i))[:2]:
-                Hrel = (cums[i] @ np.linalg.inv(cums[aidx])).astype("float32")
-                cc = cv2.perspectiveTransform(cs, Hrel)[0]
-                cpx0 = [[float(cc[k][0]), float(cc[k][1])] for k in range(4)]   # propagation depuis l'ancre PnL (déjà fiable)
-                cpx = cpx0; cf = round(aconf, 2); rr = None
-                if dt is not None:
-                    snapped, res = line_snap(dt, cpx0)
-                    # RECALAGE LIGNES accepté SEULEMENT s'il est fiable (petit résidu). Sinon on GARDE la
-                    # propagation PnL. Sur un direct (lignes moins nettes / bruit), un mauvais snap ne casse
-                    # donc plus le calibrage : on émet quand même le terrain issu des ancres.
-                    if snapped is not None and res is not None and res <= 5.0 and _quad_ok(snapped, Ws, Hs):
-                        # AFFINAGE PERSPECTIF (ICP) après le recalage rigide : ajuste l'homographie COMPLÈTE
-                        # pour coller TOUTES les lignes du modèle au pixel près (médiane, rond central, surfaces)
-                        # -> corrige la petite erreur de perspective que le recalage rigide ne peut pas rattraper.
-                        try:
-                            _rc, _rr = line_refine(dt, snapped, iters=12)
-                            if _rc is not None and _rr is not None and _rr <= res + 0.3 and _quad_ok(_rc, Ws, Hs):
-                                snapped = _rc; res = _rr
-                        except Exception:
-                            pass
-                        cpx = snapped; rr = float(res); cf = round(max(0.6, min(1.0, 1.0 - res / 12.0)), 2)
-                if corners_px is None or cf > conf:
-                    corners_px = cpx; conf = cf; _bres = rr; _best_cpx0 = cpx0
-            if _bres is not None: _snap_res.append(_bres)
-            if corners_px is None or not _quad_ok(corners_px, Ws, Hs) or not _terrain_plausible(corners_px, Ws, Hs):
-                _degen += 1; continue   # terrain écrasé/dégénéré/aberrant : on n'émet PAS (le client interpole entre les bonnes frames)
-            ni = [[corners_px[k][0] / Ws, corners_px[k][1] / Hs] for k in range(4)]
-            pts = [{"f": list(corners_f[k]), "i": [round(ni[k][0], 4), round(ni[k][1], 4)]} for k in range(4)]
-            _pre = None
-            try:
-                if _best_cpx0 is not None:
-                    _p0=[[_best_cpx0[k][0]/Ws,_best_cpx0[k][1]/Hs] for k in range(4)]
-                    _pre=[round(abs(_p0[1][0]-_p0[0][0]),2), round(abs(_p0[2][0]-_p0[3][0]),2), round(abs(((_p0[3][1]+_p0[2][1])/2)-((_p0[0][1]+_p0[1][1])/2)),2)]
-            except Exception: _pre=None
-            out.append({"t": round(times[i] + T_OFF, 2), "pts": pts, "conf": conf,
-                        "ok": bool(conf >= 0.7), "kind": ("anchor" if i in anc_idx else "snap"), "_pre": _pre})
+            try:   # s73 : une image qui échoue ne fait plus échouer TOUT le calibrage (on la saute)
+              dt = None
+              if i in _pre_small:
+                  small = _pre_small[i]; dt = _white_dt(small)
+              else:
+                  cap4.set(cv2.CAP_PROP_POS_MSEC, times[i] * 1000.0); okf, fr = cap4.read()
+                  if okf:
+                      small = cv2.resize(fr, (Ws, Hs)) if fr.shape[1] != Ws else fr
+                      dt = _white_dt(small)
+              # CANDIDATS : les 2 ancres qui encadrent le mieux l'image. On propage depuis chacune, on
+              # recale sur les lignes, et on GARDE la meilleure (résidu le plus faible) -> corrige la dérive
+              # héritée d'un seul côté (médiane en biais / touche qui déborde sur les images faibles).
+              corners_px = None; conf = 0.0; _bres = None; _best_cpx0 = None
+              for (aidx, cs, aconf) in sorted(anchors, key=lambda an: abs(an[0] - i))[:2]:
+                  Hrel = (cums[i] @ np.linalg.inv(cums[aidx])).astype("float32")
+                  cc = cv2.perspectiveTransform(cs, Hrel)[0]
+                  cpx0 = [[float(cc[k][0]), float(cc[k][1])] for k in range(4)]   # propagation depuis l'ancre PnL (déjà fiable)
+                  cpx = cpx0; cf = round(aconf, 2); rr = None
+                  if dt is not None:
+                      snapped, res = line_snap(dt, cpx0)
+                      # RECALAGE LIGNES accepté SEULEMENT s'il est fiable (petit résidu). Sinon on GARDE la
+                      # propagation PnL. Sur un direct (lignes moins nettes / bruit), un mauvais snap ne casse
+                      # donc plus le calibrage : on émet quand même le terrain issu des ancres.
+                      if snapped is not None and res is not None and res <= 5.0 and _quad_ok(snapped, Ws, Hs):
+                          # AFFINAGE PERSPECTIF (ICP) après le recalage rigide : ajuste l'homographie COMPLÈTE
+                          # pour coller TOUTES les lignes du modèle au pixel près (médiane, rond central, surfaces)
+                          # -> corrige la petite erreur de perspective que le recalage rigide ne peut pas rattraper.
+                          try:
+                              _rc, _rr = line_refine(dt, snapped, iters=12)
+                              if _rc is not None and _rr is not None and _rr <= res + 0.3 and _quad_ok(_rc, Ws, Hs):
+                                  snapped = _rc; res = _rr
+                          except Exception:
+                              pass
+                          cpx = snapped; rr = float(res); cf = round(max(0.6, min(1.0, 1.0 - res / 12.0)), 2)
+                  if corners_px is None or cf > conf:
+                      corners_px = cpx; conf = cf; _bres = rr; _best_cpx0 = cpx0
+              if _bres is not None: _snap_res.append(_bres)
+              if corners_px is None or not _quad_ok(corners_px, Ws, Hs) or not _terrain_plausible(corners_px, Ws, Hs):
+                  _degen += 1; continue   # terrain écrasé/dégénéré/aberrant : on n'émet PAS (le client interpole entre les bonnes frames)
+              ni = [[corners_px[k][0] / Ws, corners_px[k][1] / Hs] for k in range(4)]
+              pts = [{"f": list(corners_f[k]), "i": [round(ni[k][0], 4), round(ni[k][1], 4)]} for k in range(4)]
+              _pre = None
+              try:
+                  if _best_cpx0 is not None:
+                      _p0=[[_best_cpx0[k][0]/Ws,_best_cpx0[k][1]/Hs] for k in range(4)]
+                      _pre=[round(abs(_p0[1][0]-_p0[0][0]),2), round(abs(_p0[2][0]-_p0[3][0]),2), round(abs(((_p0[3][1]+_p0[2][1])/2)-((_p0[0][1]+_p0[1][1])/2)),2)]
+              except Exception: _pre=None
+              out.append({"t": round(times[i] + T_OFF, 2), "pts": pts, "conf": conf,
+                          "ok": bool(conf >= 0.7), "kind": ("anchor" if i in anc_idx else "snap"), "_pre": _pre})
+            except _CalCancelled:
+                raise
+            except Exception as _se:
+                _snap_err += 1
+                if _snap_err <= 3:
+                    _cdiag("    recalage image %d ignorée (erreur : %s)" % (i, _se))
         cap4.release(); _tSnap = _time.perf_counter()
         out.sort(key=lambda k: k["t"])
         # DIAG terrain : largeur haute (touche lointaine), largeur basse (touche proche) et hauteur du
@@ -6939,6 +7095,29 @@ def calibrate_smart(vkey: str = Form(...), t0: float = Form(0.0), t1: float = Fo
         except Exception:
             pass
         _suivi_exit()
+
+@app.get("/engine_diag")
+def engine_diag():
+    """s73 : état du moteur en un coup d'œil (plate-forme, carte graphique, accélération, calibrage)."""
+    d = {"version": SERVER_VERSION, "platform": _sys0.platform, "python": _sys0.version.split()[0],
+         "stdout_encoding": getattr(_sys0.stdout, "encoding", None)}
+    try:
+        import torch
+        d["torch"] = torch.__version__; d["cuda"] = bool(torch.cuda.is_available())
+        d["cuda_name"] = torch.cuda.get_device_name(0) if d["cuda"] else None
+        d["threads"] = torch.get_num_threads()
+    except Exception as e:
+        d["torch_err"] = str(e)
+    d["device"] = pick_device()
+    d["pnl"] = ("chargé" if _PNL else ("ÉCHEC" if _PNL is False else "pas encore chargé"))
+    d["openvino_installe"] = _ov_available(); d["openvino_pret"] = _ov_ready(); d["openvino_etat"] = _OV_STATE.get("msg", "")
+    _pm = _PLAYER_MODEL.get("m")
+    d["detecteur_joueurs"] = (None if _pm is None else ("OpenVINO" if getattr(_pm, "_ov", False) else ("CoreML" if getattr(_pm, "_coreml", False) else "PyTorch")) + " @%s" % getattr(_pm, "_imgsz", "?"))
+    if _DET_SPEED[0]:
+        d["detection_ms"] = round(1000.0 * _DET_SPEED[1] / _DET_SPEED[0]); d["detections"] = _DET_SPEED[0]
+    try: d["cpu"] = os.cpu_count()
+    except Exception: pass
+    return d
 
 @app.get("/ai_status")
 def ai_status():
@@ -7334,6 +7513,9 @@ def _warmup_models():
     except Exception: pass
     try: _prune_rec_cache(3.0)
     except Exception: pass
+    if _IS_WIN:   # s73 : PC -> accélération du suivi joueurs préparée en fond (rien à faire pour l'utilisateur)
+        try: threading.Thread(target=_ov_bg_prepare, daemon=True).start()
+        except Exception: pass
     # Par DÉFAUT on NE PRÉCHARGE PAS les modèles : ils occupent ~4 Go de RAM et, sur un Mac 8 Go,
     # saturent la mémoire -> swap -> TOUT le rendu du montage devient 2× plus lent. Les modèles se
     # chargent tout seuls à la 1re utilisation du Suivi IA / calibrage (léger délai la 1re fois, une seule fois).
