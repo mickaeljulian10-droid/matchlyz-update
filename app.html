@@ -2969,7 +2969,7 @@ function navTo(n){
   try{ homeFxStop(); }catch(e){}   // le fond terrain n'apparaît que sur Accueil / Tableau tactique / Montage
   $('ovrl').classList.add('hidden'); if(n!=='montage'&&n!=='export') $('montage').classList.add('hidden'); if(n!=='live'&&liveRec&&liveRec.state==='recording'){} else if(n!=='live') $('live').classList.add('hidden');
   if(n==='home'){ $('editor').classList.add('hidden'); $('home').classList.remove('hidden'); renderHome(); return; }
-  if(n==='board'){ $('home').classList.add('hidden'); setNav('board'); boardGalleryOpen(); return; }   // Tableau tactique -> galerie (bibliothèque globale)
+  if(n==='board'){ if(typeof mlzRequirePro==='function' && !mlzRequirePro('board')) return; $('home').classList.add('hidden'); setNav('board'); boardGalleryOpen(); return; }   // Tableau tactique -> galerie (bibliothèque globale)
   if(n==='actions'){ $('home').classList.add('hidden'); setNav('actions'); openActionsPage(); return; }   // Actions globales (tous dossiers)
   if(n==='montage'){ $('home').classList.add('hidden'); setNav('montage'); montageGalleryOpen(); return; }   // Montages : bibliothèque globale (aucun dossier requis)
   if(n==='roster'){ $('home').classList.add('hidden'); setNav('roster'); openPlayersPage(); return; }   // Joueurs & Équipes (base commune)
@@ -3532,10 +3532,10 @@ function openStats(){ if(!project.reports)project.reports=[];
   renderHead();
   if(!window._eckClose){ window._eckClose=1; document.addEventListener('click',e=>{ document.querySelectorAll('details.eckdd[open]').forEach(d=>{ if(!d.contains(e.target))d.open=false; }); }); }
   { const at2=$('addTag'); if(at2)at2.onclick=()=>{ const tg=(availTags()[0]||''); project.statBlocks.push({id:uid(),type:'stat',tag:tg,title:tg,etqs:[],color:(tagOf(tg)&&tagOf(tg).c)||'#00e08f'}); save(); renderBlocks(); genReport(); };
-    { const ab=$('addBarsMulti'); if(ab)ab.onclick=()=>{ project.statBlocks.push({id:uid(),type:'bars',tags:[],title:'Graphique à barres'}); save(); renderBlocks(); genReport(); }; }
+    { const ab=$('addBarsMulti'); if(ab)ab.onclick=()=>{ if(typeof mlzRequirePro==='function' && !mlzRequirePro('stats')) return; project.statBlocks.push({id:uid(),type:'bars',tags:[],title:'Graphique à barres'}); save(); renderBlocks(); genReport(); }; }
     const ah=$('addHead'); if(ah)ah.onclick=()=>{ project.statHead=project.statHead||[]; project.statHead.push({label:'',value:''}); save(); renderHead(); genReport(); };
     { const at=$('addText'); if(at)at.onclick=()=>{ project.statBlocks.push({id:uid(),type:'text',title:'Note',text:''}); save(); renderBlocks(); genReport(); }; }
-    { const atb=$('addTable'); if(atb)atb.onclick=()=>{ project.statBlocks.push({id:uid(),type:'table',title:'Actions par tag'}); save(); renderBlocks(); genReport(); }; }
+    { const atb=$('addTable'); if(atb)atb.onclick=()=>{ if(typeof mlzRequirePro==='function' && !mlzRequirePro('stats')) return; project.statBlocks.push({id:uid(),type:'table',title:'Actions par tag'}); save(); renderBlocks(); genReport(); }; }
     const rt=$('repTitle'); if(rt){ rt.oninput=()=>{ statMeta().titre=rt.value; save(); }; rt.onchange=()=>genReport(); }
     const setMode=mo=>{ const prev=project.statMode||'classic'; if(prev==='classic')project._ready=project.statBlocks; else project._perso=project.statBlocks; project.statMode=mo; if(mo==='classic'){ if(!project._ready||!project._ready.length)project._ready=availTags().map(t=>({id:uid(),type:'stat',tag:t,title:t,etqs:[],color:(tagOf(t)&&tagOf(t).c)||'#00e08f'})); project.statBlocks=project._ready; } else { if(!project._perso)project._perso=[]; project.statBlocks=project._perso; } save(); document.querySelectorAll('.rmode').forEach(b=>b.classList.toggle('acc',b.dataset.m===mo)); renderBlocks(); genReport(); };
     document.querySelectorAll('.rmode').forEach(b=>b.onclick=()=>setMode(b.dataset.m));
@@ -5583,7 +5583,7 @@ function renderAnnoParams(){ const panel=$('annoParams'); if(!panel)return; cons
     real.dur=+Math.max(0.2,(real.dur||0)+d).toFixed(3); if(w!==real&&w.dur!=null)w.dur=real.dur;
     const c=w._clip; if(c&&(c.kind==='video'||c.kind==='raw')){ c.dur=+Math.max(0.2,(c.dur||0)+d).toFixed(3); try{rippleTrack(c.track);}catch(e){} } }
   function bindHybrid(){
-    const add=$('apAddSt'); if(add)add.onclick=()=>{ fz.states.push({dur:2}); _fzApplyDelta(2); anno.curState=fz.states.length; anno.sel=null; save(); redrawAnno(); renderAnnoParams(); renderTimeline(); _montStateSync(); };
+    const add=$('apAddSt'); if(add)add.onclick=()=>{ if(typeof mlzRequirePro==='function' && !mlzRequirePro('etats')) return; fz.states.push({dur:2}); _fzApplyDelta(2); anno.curState=fz.states.length; anno.sel=null; save(); redrawAnno(); renderAnnoParams(); renderTimeline(); _montStateSync(); };
     document.querySelectorAll('#annoParams [data-gostate]').forEach(b=>b.onclick=()=>{ anno.curState=+b.dataset.gostate; anno.sel=null; redrawAnno(); renderAnnoParams(); });
     const du=$('apDur'); if(du){ du.onchange=()=>{ const v=+Math.max(0.2,Math.min(30,+du.value||2)).toFixed(2); const old=(fz.states[_cs-1]&&fz.states[_cs-1].dur!=null)?fz.states[_cs-1].dur:2; fz.states[_cs-1].dur=v; _fzApplyDelta(v-old); save(); renderTimeline(); _montStateSync(); }; du.onkeydown=e=>e.stopPropagation(); }
     const mv=$('apMove'); if(mv)mv.onchange=()=>{ if(anno.sel){ anno.sel.st=+mv.value; save(); redrawAnno(); _montStateSync(); } };
@@ -9084,7 +9084,7 @@ async function boardLibSaveCurrent(name,silent){ const a=aiwin&&aiwin.action; if
   try{ await dbPut('boards',entry); }catch(e){}
   if(!silent){ aiBar('✅ Tableau enregistré : « '+entry.name+' »'); setTimeout(aiBarHide,2600); }
   return entry; }
-async function boardGalleryOpen(){
+async function boardGalleryOpen(){ if(typeof mlzRequirePro==='function' && !mlzRequirePro('board')) return; 
   if(!project)ensureScratchProject();
   let g=document.getElementById('boardGallery'); if(!g){ g=document.createElement('div'); g.id='boardGallery'; document.body.appendChild(g); }
   g.style.cssText='position:fixed;left:0;right:0;top:0;bottom:var(--barH);z-index:120;background:rgba(8,12,14,0.72);display:flex;flex-direction:column;font-family:Montserrat,Arial,sans-serif'; g.style.display='flex'; try{ ['editor','montage','live'].forEach(id=>{const e=document.getElementById(id); if(e)e.classList.add('hidden');}); const _aw=document.getElementById('aiwin'); if(_aw)_aw.classList.add('hidden'); homeFxStart(); }catch(e){}
@@ -9103,7 +9103,7 @@ async function boardGalleryOpen(){
   grid.querySelectorAll('.bgren').forEach(b=>b.onclick=async(ev)=>{ ev.stopPropagation(); const entry=await dbGet('boards',b.dataset.id); if(!entry)return; const nn=await mlzPrompt('Nouveau nom :',entry.name||'Tableau tactique'); if(nn==null)return; entry.name=nn.trim()||entry.name; entry.updated=Date.now(); await dbPut('boards',entry); boardGalleryOpen(); });
 }
 function boardGalleryClose(){ const g=document.getElementById('boardGallery'); if(g)g.style.display='none'; }
-function openBoard(existing){
+function openBoard(existing){ if(typeof mlzRequirePro==='function' && !mlzRequirePro('board')) return; 
   if(!project)ensureScratchProject();
   if(typeof aiwin!=='undefined'&&aiwin.open){ try{closeAiWin();}catch(e){} }
   boardGalleryClose();
@@ -14558,15 +14558,19 @@ try{ (function(){
 
 <script>
 /* ===== MATCHLYZ — offres Essentiel / Pro (s69) =====
-   Essentiel : tag, dessin, stats, tableau tactique (vue de dessus), montage.
-   Pro       : + Suivi IA des joueurs, tag en Direct, tableau tactique 3D (vues côté / perspective).
+   Essentiel : tag, arrêt sur image (1 état) & dessins, stats (cartes de stat + case texte), montage.
+   Pro       : + Suivi IA des joueurs, tag en Direct, tableau tactique (2D et 3D), graphiques à barres et tableau
+               « Actions par tag » dans les stats, arrêts sur image à plusieurs états (s72).
    L'offre vient de la licence (/license/status -> tier). Par défaut : pro (essai, ancien code, mode local). */
 window.MLZ_TIER = window.MLZ_TIER || 'pro';
 function mlzIsPro(){ return window.MLZ_TIER !== 'essentiel'; }
 var MLZ_PRO_FEAT = {
   suivi:   { i:'🎯', t:'Suivi IA des joueurs', d:'Suis tes joueurs automatiquement sur la vidéo : vitesse, distances, ligne de hors-jeu, zones sur terrain calibré.' },
   direct:  { i:'🔴', t:'Tag en direct', d:'Tague le match en direct depuis une caméra, OBS ou un lien vidéo, et retrouve tes actions dès le coup de sifflet.' },
-  board3d: { i:'🧊', t:'Tableau tactique 3D', d:'Vues de côté et en perspective, caméra animée : présente tes schémas comme à la télé.' }
+  board3d: { i:'🧊', t:'Tableau tactique 3D', d:'Vues de côté et en perspective, caméra animée : présente tes schémas comme à la télé.' },
+  board:   { i:'📋', t:'Tableau tactique', d:'Crée tes schémas animés (vue de dessus et 3D) pour expliquer une idée de jeu à tes joueurs.' },
+  stats:   { i:'📊', t:'Graphiques & tableaux de stats', d:'Ajoute des graphiques à barres multi-tags et le tableau « Actions par tag + % de réussite » à tes rapports.' },
+  etats:   { i:'📸', t:'Arrêt sur image à plusieurs états', d:'Enchaîne plusieurs états sur un même arrêt sur image pour dérouler ton explication étape par étape.' }
 };
 var MLZ_PORTAL_URL = 'https://billing.stripe.com/p/login/8x2dRa5uG0PSfWm2REbAs00';
 var MLZ_OFFERS_URL = 'https://matchlyz.com/#tarifs';
@@ -14578,7 +14582,7 @@ async function mlzRefreshTier(){
   return window.MLZ_TIER;
 }
 function mlzUpsell(feat){
-  const f = MLZ_PRO_FEAT[feat] || { i:'⭐', t:'Passe à MatchLyz Pro', d:'Débloque le suivi IA des joueurs, le tag en direct et le tableau tactique 3D.' };
+  const f = MLZ_PRO_FEAT[feat] || { i:'⭐', t:'Passe à MatchLyz Pro', d:'Débloque le suivi IA des joueurs, le tag en direct, le tableau tactique, les graphiques de stats et les arrêts sur image à plusieurs états.' };
   const old=document.getElementById('mlzUpsell'); if(old) old.remove();
   const ov=document.createElement('div'); ov.id='mlzUpsell';
   ov.style.cssText="position:fixed;inset:0;z-index:2147482000;background:rgba(5,8,7,.78);display:flex;align-items:center;justify-content:center;font-family:Montserrat,Arial,sans-serif";
@@ -14589,7 +14593,7 @@ function mlzUpsell(feat){
    +'<div style="font-size:21px;font-weight:800;color:#fff;margin-bottom:8px">'+f.t+'</div>'
    +'<div style="font-size:13.5px;line-height:1.55;color:#c9d6d0;margin:0 0 16px">'+f.d+'</div>'
    +'<div style="background:#0f1a17;border:1px solid #1e2d28;border-radius:14px;padding:10px 16px;margin:0 0 16px">'
-   +'<div style="font-size:11px;letter-spacing:1px;color:#7f948c;text-align:left;margin-bottom:2px">INCLUS DANS PRO</div>'+li('suivi')+li('direct')+li('board3d')+'</div>'
+   +'<div style="font-size:11px;letter-spacing:1px;color:#7f948c;text-align:left;margin-bottom:2px">INCLUS DANS PRO</div>'+li('suivi')+li('direct')+li('board')+li('stats')+li('etats')+'</div>'
    +'<div style="font-size:13px;color:#9fb1aa;margin-bottom:14px">Ton offre actuelle : <b style="color:#fff">Essentiel</b> · Pro : <b style="color:#12E58A">29,90 €/mois</b> ou <b style="color:#12E58A">249 €/an</b></div>'
    +'<button id="mlzUpGo" style="width:100%;padding:13px;border:0;border-radius:11px;background:#12E58A;color:#04140d;font-weight:800;font-size:15px;cursor:pointer;font-family:Montserrat,Arial">⭐ Passer à Pro</button>'
    +'<div style="font-size:11.5px;color:#7f948c;margin:8px 0 12px;line-height:1.45">Abonné Essentiel : connecte-toi avec ton e-mail, puis « Mettre à jour l’abonnement ». La différence est calculée au prorata.</div>'
