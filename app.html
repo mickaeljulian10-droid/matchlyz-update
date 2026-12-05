@@ -8138,11 +8138,94 @@ function drawPolyLabel(c,W,H,an,t,act){ if(!an.label)return; const pts=_polyPtsA
   if(Hm){ const F=pts.map(p=>imgToField(act,p[0],p[1],t)).filter(f=>f&&isFinite(f[0])); if(F.length>=2){ const cx=F.reduce((s,f)=>s+f[0],0)/F.length, cy=F.reduce((s,f)=>s+f[1],0)/F.length; const xs=F.map(f=>f[0]), ys=F.map(f=>f[1]); const ext=Math.max(4,Math.max(Math.max(...xs)-Math.min(...xs),Math.max(...ys)-Math.min(...ys)));
     drawText3D(c,W,H,Hm,{text:an.label,fx:cx+(an.lofx||0),fy:cy+(an.lofy||0),mode:an.labelMode||'couche',size:ext*0.26*(an.labelSize||1),h:0,rot:an.labelRot||0,color:an.labelColor||'#ffffff',font:an.labelFont||'Bebas Neue',bold:an.labelBold!==false,shadow:true,op:alpha},an._t3id,false); return; } }
   const ix=pts.reduce((s,p)=>s+p[0],0)/pts.length, iy=pts.reduce((s,p)=>s+p[1],0)/pts.length; drawText3D(c,W,H,null,{text:an.label,ix:ix+(an.lix||0),iy:iy+(an.liy||0),size:5*(an.labelSize||1),color:an.labelColor||'#ffffff',font:an.labelFont||'Bebas Neue',bold:an.labelBold!==false,shadow:true,op:alpha},an._t3id,false); }
+/* ===== s83 : IMAGE DANS LE SUIVI IA — logo, photo, emoji… posée sur la vidéo ou accrochée à un joueur =====
+   Clic sur la vidéo avec l'outil Image -> choix du fichier ; si on clique sur un joueur (rectangle), l'image le suit.
+   Réglages : taille, opacité, rotation, forme (rectangle / arrondi / rond), bordure, ombre, position par rapport au
+   joueur (au-dessus / centre / aux pieds), taille selon la distance, apparition / disparition. Glisser = déplacer,
+   glisser le coin jaune = agrandir. */
+const _aiImgCache={}; window._aiImgRects=window._aiImgRects||{};
+function _aiImg(an){ if(!an||!an.src)return null; const k=an.iid||(an.iid='im'+Math.random().toString(36).slice(2,9)); let im=_aiImgCache[k]; if(im&&im._src===an.src)return im;
+  im=new Image(); im._src=an.src; im.onload=()=>{ try{ if(typeof aiwin!=='undefined'&&aiwin&&aiwin.open)aiwinDraw(); }catch(e){} }; im.src=an.src; _aiImgCache[k]=im; return im; }
+// position / taille de l'image à l'instant t (coordonnées normalisées)
+function _aiImgGeom(an,t,W,H){ const im=_aiImg(an); const asp=(im&&im.naturalWidth)?im.naturalWidth/im.naturalHeight:(an.iw&&an.ih?an.iw/an.ih:1);
+  let w=an.w||0.18, cx, cy; const fol=!!(an.follow&&an.follow[0]); let p=null; if(fol){ try{ p=analysePos(an,t); }catch(e){} }
+  const hN=()=>w*(W/H)/asp;
+  if(p){ const bh=p.h||0.13; if(an.imgPersp)w=w*Math.max(0.25,Math.min(4,bh/0.13)); const h=hN(); cx=p.x+(an.offX||0);
+    const anc=an.imgAnc||'tete'; if(anc==='centre')cy=p.y-bh/2; else if(anc==='pieds')cy=p.y; else cy=p.y-bh-0.02-h/2; cy+=(an.offY||0); return {cx,cy,w,h,asp,im,fol:true}; }
+  cx=(an.x!=null?an.x:0.5); cy=(an.y!=null?an.y:0.5); return {cx,cy,w,h:hN(),asp,im,fol:false}; }
+function _aiImgPath(c,x,y,w,h,shape){ c.beginPath(); if(shape==='rond'){ c.ellipse(x+w/2,y+h/2,w/2,h/2,0,0,Math.PI*2); return; }
+  const r=(shape==='arrondi')?Math.min(w,h)*0.16:0; if(!r){ c.rect(x,y,w,h); return; } c.moveTo(x+r,y); c.arcTo(x+w,y,x+w,y+h,r); c.arcTo(x+w,y+h,x,y+h,r); c.arcTo(x,y+h,x,y,r); c.arcTo(x,y,x+w,y,r); c.closePath(); }
+function drawAiImage(c,W,H,an,t,alpha){ const g=_aiImgGeom(an,t,W,H); const im=g.im; const pw=g.w*W, ph=g.h*H, px=g.cx*W, py=g.cy*H;
+  window._aiImgRects[an.iid]={x0:g.cx-g.w/2,x1:g.cx+g.w/2,y0:g.cy-g.h/2,y1:g.cy+g.h/2,fol:g.fol};
+  c.save(); c.globalAlpha=(an.op==null?1:an.op)*(alpha==null?1:alpha); c.translate(px,py); if(an.rot)c.rotate(an.rot*Math.PI/180);
+  const shape=an.shape||'rect', x=-pw/2, y=-ph/2;
+  if(an.shadow!==false){ c.save(); c.shadowColor='rgba(0,0,0,.55)'; c.shadowBlur=Math.max(4,W/160); c.shadowOffsetY=Math.max(1,W/700); c.fillStyle='rgba(0,0,0,.01)'; _aiImgPath(c,x,y,pw,ph,shape); c.fill(); c.restore(); }
+  c.save(); _aiImgPath(c,x,y,pw,ph,shape); c.clip(); if(im&&im.complete&&im.naturalWidth){ try{ c.drawImage(im,x,y,pw,ph); }catch(e){} } else { c.fillStyle='rgba(0,0,0,.35)'; c.fillRect(x,y,pw,ph); } c.restore();
+  const bw=an.bw||0; if(bw>0){ c.lineWidth=bw*W/900; c.strokeStyle=an.bc||'#ffffff'; _aiImgPath(c,x,y,pw,ph,shape); c.stroke(); }
+  c.restore();
+  // sélection : cadre pointillé + coin jaune pour agrandir
+  try{ if(typeof aiwin!=='undefined'&&aiwin&&aiwin.open&&!aiwin._rendering&&aiwin.sel===an){ c.save(); c.setLineDash([6,4]); c.lineWidth=Math.max(1.5,W/700); c.strokeStyle='#ffce3a'; c.strokeRect(px-pw/2,py-ph/2,pw,ph); c.setLineDash([]); c.fillStyle='#ffce3a'; c.beginPath(); c.arc(px+pw/2,py+ph/2,Math.max(5,W/200),0,7); c.fill(); c.restore(); } }catch(e){} }
+// glisser l'image (outil Sélection) ; coin bas-droit = taille
+function aiImgTryDrag(ev,nx,ny,t,toN){ try{ if(!aiwin||aiwin.tool!=='select'||aiwin._fixMode||aiwin._board)return false; const act=aiwin.action; let hit=null, corner=false;
+    (act.aiAnnos||[]).slice().reverse().forEach(an=>{ if(hit||!an||an.type!=='image'||!an.src||!an.iid)return; const r=window._aiImgRects[an.iid]; if(!r)return; try{ if(typeof annoVis2==='function'&&!annoVis2(act,an,t,tagPhV(act,t)))return; }catch(_){}
+      if(aiwin.sel===an&&Math.hypot((nx-r.x1)*16/9,ny-r.y1)<0.02){ hit=an; corner=true; return; } if(nx>=r.x0&&nx<=r.x1&&ny>=r.y0&&ny<=r.y1)hit=an; });
+    if(!hit)return false; if(aiwin.sel!==hit){ aiwin.sel=hit; aiwin.selMulti=[hit]; aiwinParams(); renderAiTimeline(); }
+    const r0=Object.assign({},window._aiImgRects[hit.iid]); const s0={x:hit.x,y:hit.y,ox:hit.offX||0,oy:hit.offY||0,w:hit.w||0.18};
+    const mv=e=>{ const nn=toN(e.clientX,e.clientY), dx=nn[0]-nx, dy=nn[1]-ny;
+      if(corner){ const cx=(r0.x0+r0.x1)/2, w0=r0.x1-r0.x0; const nw=Math.max(0.01,(nn[0]-cx)*2); hit.w=+Math.max(0.02,Math.min(1.2,s0.w*nw/Math.max(1e-4,w0))).toFixed(3); }
+      else if(r0.fol){ hit.offX=+(s0.ox+dx).toFixed(4); hit.offY=+(s0.oy+dy).toFixed(4); }
+      else { hit.x=+((s0.x!=null?s0.x:0.5)+dx).toFixed(4); hit.y=+((s0.y!=null?s0.y:0.5)+dy).toFixed(4); }
+      try{ aiwinDraw(); }catch(_){} };
+    const up=()=>{ document.removeEventListener('mousemove',mv); document.removeEventListener('mouseup',up); save(); try{ aiwinParams(); }catch(_){} };
+    document.addEventListener('mousemove',mv); document.addEventListener('mouseup',up); ev.preventDefault(); return true; }catch(e){ return false; } }
+function _aiPickImageFile(cb){ const inp=document.createElement('input'); inp.type='file'; inp.accept='image/*'; inp.style.display='none'; document.body.appendChild(inp);
+  inp.onchange=()=>{ const f=inp.files&&inp.files[0]; try{document.body.removeChild(inp);}catch(e){} if(!f)return; const rd=new FileReader();
+    rd.onload=()=>{ const src=rd.result; const im=new Image(); im.onload=()=>{ // image trop grosse -> réduite (2048 px max) pour garder un projet léger
+        let out=src; const M=2048, s=Math.min(1,M/Math.max(im.naturalWidth,im.naturalHeight)); if(s<1||f.size>1.5e6){ try{ const cv=document.createElement('canvas'); cv.width=Math.round(im.naturalWidth*s); cv.height=Math.round(im.naturalHeight*s); cv.getContext('2d').drawImage(im,0,0,cv.width,cv.height); out=cv.toDataURL(/png|gif|webp|svg/i.test(f.type)?'image/png':'image/jpeg',0.9); }catch(e){} }
+        cb(out,im.naturalWidth,im.naturalHeight); }; im.onerror=()=>{ try{ aiBar('Image illisible.'); setTimeout(aiBarHide,2000); }catch(e){} }; im.src=src; };
+    rd.readAsDataURL(f); };
+  inp.click(); }
+// clic sur la vidéo avec l'outil Image
+function aiImgPlace(ev,a,nx,ny,t){ let fol=null, box1=null; try{ const _gb=pickGreenBox(nx,ny,t), _rs=resolveGreenPick(_gb,t,null); if(_rs&&_rs.kind==='ref')fol={pts:_rs.pts,_ref:true,_pid:_rs.pts._pid}; else if(_rs&&_rs.kind==='cand')fol={pts:_rs.pts,_pid:_rs.pts&&_rs.pts._pid}; else if(_rs&&_rs.kind==='seed')box1=_rs.box; }catch(e){}
+  _aiPickImageFile((src,iw,ih)=>{ const an=mkAnno('image'); an.space='player'; an.src=src; an.iid='im'+uid(); an.iw=iw; an.ih=ih; an.w=0.12; an.op=1; an.shape='rect'; an.bw=0; an.bc='#ffffff'; an.shadow=true; an.imgAnc='tete'; an.tin=a.in; an.tout=a.out; an.x=nx; an.y=ny;
+    if(fol){ an.follow=[{pts:fol.pts,_ref:!!fol._ref}]; if(fol._pid!=null)an._pid=fol._pid; an.w=0.06; an.imgPersp=true; }
+    a.aiAnnos.push(an); aiwin.sel=an; aiwin.selMulti=[an]; aiwin.tool='select'; try{ document.querySelectorAll('button[data-tool]').forEach(x=>x.classList.toggle('on',x.dataset.tool==='select')); }catch(_){}
+    if(box1&&typeof startFollowTrack==='function'){ an.follow=[{xy:[box1.x,box1.y]}]; an._jobs=[]; an.w=0.06; an.imgPersp=true; try{ startFollowTrack(an,0,box1.x,box1.y,null,box1.w,box1.h,true); }catch(e){} }
+    save(); aiwinParams(); renderAiTimeline(); try{aiwinDraw();}catch(_){}
+    try{ aiBar(an.follow?'🖼 Image accrochée au joueur — glisse-la pour la décaler.':'🖼 Image posée — glisse-la pour la placer, coin jaune pour la taille.'); setTimeout(aiBarHide,2600); }catch(_){} });
+  if(ev&&ev.preventDefault)ev.preventDefault(); }
+// réglages
+function aiImgParamsHTML(a){ const fol=!!(a.follow&&a.follow[0]); const sl=(id,l,mn,mx,st,v)=>'<div class="arow"><label>'+l+'</label><input type="range" id="'+id+'" min="'+mn+'" max="'+mx+'" step="'+st+'" value="'+v+'"></div>';
+  const bt=(grp,k,l,cur)=>'<button type="button" class="btn xs" data-'+grp+'="'+k+'" style="padding:6px 2px'+(cur===k?';background:#00e08f;color:#06210f;font-weight:800;border-color:#00e08f':'')+'">'+l+'</button>';
+  let h='<b style="color:var(--accent)">🖼 Image</b>'
+   +'<button type="button" class="btn sm" id="awImgChg" style="width:100%;margin:8px 0 6px">🔄 Changer d\'image</button>'
+   +sl('awImgW','Taille',0.02,1,0.005,(a.w||0.18))+sl('awImgO','Opacité',0.05,1,0.05,(a.op==null?1:a.op))+sl('awImgR','Rotation (°)',-180,180,1,(a.rot||0))
+   +'<div class="arow" style="flex-direction:column;align-items:stretch;gap:4px"><label>Forme</label><div style="display:grid;grid-template-columns:repeat(3,1fr);gap:4px">'+bt('ishp','rect','▭ Rectangle',a.shape||'rect')+bt('ishp','arrondi','▢ Arrondi',a.shape||'rect')+bt('ishp','rond','◯ Rond',a.shape||'rect')+'</div></div>'
+   +sl('awImgBw','Bordure',0,12,0.5,(a.bw||0))+colBtnHTML('awImgBc','Couleur bordure',a.bc||'#ffffff','bc')
+   +'<div class="arow"><label>Ombre</label><input type="checkbox" id="awImgSh" '+(a.shadow!==false?'checked':'')+'></div>';
+  if(fol) h+='<div class="arow" style="flex-direction:column;align-items:stretch;gap:4px"><label>Position sur le joueur</label><div style="display:grid;grid-template-columns:repeat(3,1fr);gap:4px">'+bt('ianc','tete','⬆ Au-dessus',a.imgAnc||'tete')+bt('ianc','centre','● Centre',a.imgAnc||'tete')+bt('ianc','pieds','⬇ Aux pieds',a.imgAnc||'tete')+'</div></div>'
+   +'<div class="arow"><label>Taille selon la distance</label><input type="checkbox" id="awImgP" '+(a.imgPersp?'checked':'')+'></div>'
+   +'<button type="button" class="btn xs" id="awImgOff" style="width:100%;margin:2px 0 4px">↺ Recentrer sur le joueur</button>';
+  h+='<div class="hint" style="margin:4px 0 2px">Glisse l\'image sur la vidéo pour la déplacer, et le coin jaune pour la taille.</div>';
+  h+=pjCtrlHTML(a)+_aiAppearHTML(a)+'<button class="btn sm danger" id="awDel" style="width:100%;margin-top:12px">🗑 Supprimer ce dessin</button>'; return h; }
+function aiImgParamsWire(a,pr){ const rd=()=>{ save(); try{aiwinDraw();}catch(_){} }, g=id=>document.getElementById(id);
+  const R=(id,k)=>{ const e=g(id); if(e)e.oninput=ev=>{ a[k]=+ev.target.value; rd(); }; }; R('awImgW','w'); R('awImgO','op'); R('awImgR','rot'); R('awImgBw','bw');
+  const sh=g('awImgSh'); if(sh)sh.onchange=e=>{ a.shadow=e.target.checked; rd(); };
+  const pp=g('awImgP'); if(pp)pp.onchange=e=>{ a.imgPersp=e.target.checked; rd(); };
+  const of=g('awImgOff'); if(of)of.onclick=()=>{ a.offX=0; a.offY=0; rd(); };
+  pr.querySelectorAll('[data-ishp]').forEach(b=>b.onclick=()=>{ a.shape=b.dataset.ishp; rd(); aiwinParams(); });
+  pr.querySelectorAll('[data-ianc]').forEach(b=>b.onclick=()=>{ a.imgAnc=b.dataset.ianc; a.offX=0; a.offY=0; rd(); aiwinParams(); });
+  const ch=g('awImgChg'); if(ch)ch.onclick=()=>_aiPickImageFile((src,iw,ih)=>{ a.src=src; a.iw=iw; a.ih=ih; rd(); });
+  bindColBtns(pr,(prop,v)=>{ a[prop]=v; rd(); });
+  try{ pjWire(a); }catch(e){} try{ _aiAppearWire(a); }catch(e){}
+  const del=g('awDel'); if(del)del.onclick=()=>{ a._deleted=true; try{ _followQ=_followQ.filter(j=>j.an!==a); }catch(_){} if(a._jobs&&a._jobs.length){ try{cancelAiJobs(a._jobs);}catch(_){} } const i=aiwin.action.aiAnnos.indexOf(a); if(i>=0)aiwin.action.aiAnnos.splice(i,1); aiwin.sel=null; save(); aiwinParams(); renderAiTimeline(); try{aiwinDraw();}catch(_){} };
+  try{ stepifyAll(pr); }catch(e){} }
 function followShape(c,W,H,an,t,act){ if(an.trackOnly)return;
   if(an.type==='poly'&&an.label&&!an.__pl){ an.__pl=1; try{ followShape(c,W,H,an,t,act); }finally{ delete an.__pl; } try{ drawPolyLabel(c,W,H,an,t,act); }catch(e){} return; }
   { let _act2=null; try{ _act2=act||((typeof aiwin!=='undefined'&&aiwin)?aiwin.action:null); }catch(e){} const _vw=!!(_act2&&!_act2._board);
     if(['arrow','arrowc','arrow3d','darrow','dribble','run'].includes(an.type)){ try{ window._arrowSeg=_vw?_arrowRevealSeg(an,t,_act2):_arrowRevealSeg(an,t); }catch(e){} window._drawAlpha=1; }
     else { try{ if(_vw){ window._drawAlpha=_diffAlpha(an,_annoPhV(_act2,t),null,null,_act2); } else { const _ha=_holdElapsed(_act2); const _pv=(_ha==null && _act2 && typeof tagPhV==='function')?tagPhV(_act2,t):t; window._drawAlpha=_diffAlpha(an,_pv,_ha?_ha.el:null,_ha?_ha.dur:null); } }catch(e){ window._drawAlpha=1; } } }
+  if(an.type==='image'&&an.src&&!an.img){ const _iA=(window._drawAlpha!=null?window._drawAlpha:1); window._drawAlpha=null; if(_iA>0.001){ try{ drawAiImage(c,W,H,an,t,_iA); }catch(e){ try{console.warn('image',e);}catch(_){} } } return; }
   if(an.type==='text3d'){ const _xA=(window._drawAlpha!=null?window._drawAlpha:1); window._drawAlpha=null; if(_xA>0.001){ try{ drawText3DAnno(c,W,H,an,t,_xA,act); }catch(e){ try{console.warn('text3d',e);}catch(_){} } } return; }
   if(an.type==='tactique'){ const _tA=(window._drawAlpha!=null?window._drawAlpha:1); window._drawAlpha=null; if(_tA>0.001){ try{ drawTactique(c,W,H,an,t,_tA); }catch(e){ try{console.warn('tactique',e);}catch(_){} } } return; }
   if(an.type==='trace'){ const _taA=(window._drawAlpha!=null?window._drawAlpha:1); window._drawAlpha=null; if(_taA<=0.001)return; const dur=an.dur||3; const _src=(an.trk&&an.trk.length)?an.trk:((an.follow&&an.follow[0]&&an.follow[0].pts)||[]); const _t0=(an._t0c!=null?an._t0c:(an.tin!=null?an.tin:-1e9)); let ps=_src.filter(p=>p.t>=_t0-0.001).slice().sort((u,v)=>u.t-v.t);   // s74 : TOUS les points -> courbe lissée
@@ -8205,7 +8288,7 @@ function visionEndAt(an,t){ if(typeof aiwin!=='undefined'&&aiwin&&aiwin._visDrag
   if(an.follow&&an.follow[0]){ const fk=an.follow[0]; const box=fk&&fk.pts?trkInterp({points:fk.pts},t):(fk&&fk.xy?{x:fk.xy[0],y:fk.xy[1]}:null); if(box){ const eyeY=box.y-(box.h!=null?box.h:0.13)*0.92; return {x:an.x2+(box.x-an.x1),y:an.y2+(eyeY-an.y1)}; } }
   if(an.trk&&an.trk.length){ const p=correctedPos(an,t), p0=correctedPos(an,an.t0!=null?an.t0:an.trk[0].t); if(p&&p0)return {x:an.x2+(p.x-p0.x),y:an.y2+(p.y-p0.y)}; }
   return {x:an.x2,y:an.y2}; }
-function annoAnchor(an,t){ if(an&&(an.type==='tactique'||an.type==='text3d'))return null; if(typeof ANALYSE_TYPES!=='undefined'&&ANALYSE_TYPES.includes(an.type)){ if(an.type==='rule'&&an.pts&&an.pts.length>=2)return {x:(an.pts[0][0]+an.pts[1][0])/2,y:(an.pts[0][1]+an.pts[1][1])/2}; if(an.type==='chrono')return {x:(an.x!=null?an.x:0.5),y:(an.y!=null?an.y:0.12)}; return analysePos(an,t); }
+function annoAnchor(an,t){ if(an&&(an.type==='tactique'||an.type==='text3d'||(an.type==='image'&&an.src&&!an.img)))return null; if(typeof ANALYSE_TYPES!=='undefined'&&ANALYSE_TYPES.includes(an.type)){ if(an.type==='rule'&&an.pts&&an.pts.length>=2)return {x:(an.pts[0][0]+an.pts[1][0])/2,y:(an.pts[0][1]+an.pts[1][1])/2}; if(an.type==='chrono')return {x:(an.x!=null?an.x:0.5),y:(an.y!=null?an.y:0.12)}; return analysePos(an,t); }
   if(an.space==='field'&&an.fp){ const H=aiwin.action?Hf2iAt(aiwin.action,t):null; if(!H)return null; const fc=an.fp.length>1?[(an.fp[0][0]+an.fp[1][0])/2,(an.fp[0][1]+an.fp[1][1])/2]:an.fp[0]; const ip=applyH(H,fc[0],fc[1]); return {x:ip[0],y:ip[1]}; }
   if(an.follow&&an.follow.length){ const ps=an.follow.map(fk=> fk&&fk.pts?trkInterp({points:fk.pts},t):(fk&&fk.xy?{x:fk.xy[0],y:fk.xy[1]}:null)).filter(Boolean); if(ps.length){ const mx=ps.reduce((s,p)=>s+p.x,0)/ps.length, my=ps.reduce((s,p)=>s+p.y,0)/ps.length; return {x:mx,y:my}; } }
   let a=an; if(an.trk&&an.trk.length){ const p=correctedPos(an,t),p0=correctedPos(an,an.t0!=null?an.t0:an.trk[0].t); if(p&&p0)a=shiftAnno(an,p.x-p0.x,p.y-p0.y); } if(a.x!=null)return {x:a.x,y:a.y}; if(a.x1!=null)return {x:(a.x1+(a.x2!=null?a.x2:a.x1))/2,y:(a.y1+(a.y2!=null?a.y2:a.y1))/2}; if(a.pts&&a.pts[0])return {x:a.pts[0][0],y:a.pts[0][1]}; return null; }
@@ -10246,7 +10329,7 @@ function openAiWin(a,cands){ try{ (a&&a.aiAnnos||[]).forEach(o=>{ if(o&&o.type==
   const ic={}; AIWIN_TOOLS.forEach(t=>ic[t[0]]=t[1]);
   const groups = aiwin._board
     ? [['',['select']],['Flèches',['arrow','arrow3d','darrow','dribble']],['Communs',['line','poly','proj','spot','vision','text']],['Analyse joueur',['jersey','ptext','offside']],['Équipes',['teamA','teamB']],['Zone terrain',['zonef','circlef','shade']],['Matériel',['ball','cone','disc','plot','minigoal']],['Image',['image']]]
-    : [['',['select','correct']],['Flèches',['arrow','arrowc','arrow3d','darrow','dribble']],['Commun',['line','mur','poly','proj','spot','trace','vision','ghost','zoom','text3d']],['Analyse joueurs',['num','ptext','speed','offside','rule','chrono','tactique']],['Zones terrain',['zonef','circlef','shade']]];
+    : [['',['select','correct']],['Flèches',['arrow','arrowc','arrow3d','darrow','dribble']],['Commun',['line','mur','poly','proj','spot','trace','vision','ghost','zoom','text3d','image']],['Analyse joueurs',['num','ptext','speed','offside','rule','chrono','tactique']],['Zones terrain',['zonef','circlef','shade']]];
   if(aiwin._board){
     // Mode Tableau tactique : on masque calibrage / arrêt sur image / joueur / Valider (inutiles ici) + les onglets calibrage.
     ['aiwCal','aiwFreezeTop','aiwSpace','aiwValid','aiwTab_fix','aiwTab_map'].forEach(id=>{const e=document.getElementById(id); if(e)e.style.display='none';});
@@ -10841,7 +10924,8 @@ function aiwinClick(ev){ if(ev&&(ev.button===2||(ev.button===0&&ev.ctrlKey&&/Mac
   if(aiwin._board){ return boardClick(ev); }
   const cvt=document.getElementById('aiwcv'); const r=cvt.getBoundingClientRect(); const sx=(ev.clientX-r.left)*(cvt.width/r.width), sy=(ev.clientY-r.top)*(cvt.height/r.height); const rect=aiwin._rect||{ox:0,oy:0,dw:cvt.width,dh:cvt.height}; const nx=(sx-rect.ox)/rect.dw, ny=(sy-rect.oy)/rect.dh, t=vid.currentTime, a=aiwin.action;
   // s77 : clic sur un TEXTE (texte 3D ou écriture d'une zone) -> on déplace le texte seul
-  { const _toN3=(cx,cy)=>{ const ssx=(cx-r.left)*(cvt.width/r.width), ssy=(cy-r.top)*(cvt.height/r.height); return [(ssx-rect.ox)/rect.dw,(ssy-rect.oy)/rect.dh]; }; if(!aiwinPlaying&&t3TryDrag(ev,nx,ny,t,_toN3))return; }
+  { const _toN3=(cx,cy)=>{ const ssx=(cx-r.left)*(cvt.width/r.width), ssy=(cy-r.top)*(cvt.height/r.height); return [(ssx-rect.ox)/rect.dw,(ssy-rect.oy)/rect.dh]; }; if(!aiwinPlaying&&t3TryDrag(ev,nx,ny,t,_toN3))return; if(!aiwinPlaying&&aiImgTryDrag(ev,nx,ny,t,_toN3))return; }
+  if(aiwin.tool==='image'){ aiImgPlace(ev,a,nx,ny,t); return; }
   // POIGNÉES ZONE/CERCLE TERRAIN : cliquer-glisser un coin pour redimensionner directement à l'écran.
   if(aiwin.tool==='select' && !aiwin._fixMode && !aiwinPlaying && aiwin.sel && aiwin.sel.space==='field' && (aiwin.sel.type==='zone'||aiwin.sel.type==='circle'||FIELD_2PT.includes(aiwin.sel.type)) && aiwin.sel.fp && hasCalib(a)){
     const s=aiwin.sel, H=Hf2iAt(a,t); if(H){ const toN=(cx,cy)=>{ const ssx=(cx-r.left)*(cvt.width/r.width), ssy=(cy-r.top)*(cvt.height/r.height); return [(ssx-rect.ox)/rect.dw,(ssy-rect.oy)/rect.dh]; };
@@ -11293,7 +11377,7 @@ const AISEC_DEF={ suivi:{t:'👤 Suivi du joueur'}, app:{t:'🎨 Apparence'}, tx
 const AISEC_ORDER=['suivi','app','txt','dist','hud','anim','div'];
 const AISEC_MAP={ awClr:'suivi',awVkClr:'suivi',awPJsel:'suivi',
   awC:'app',awC2:'app',awW:'app',awO:'app',awH:'app',awOutlineColor:'app',awOutlineW:'app',awUnder:'app',awF:'app',awFA:'app',awSA:'app',awRingColor:'app',awRing:'app',awBeamTop:'app',awBeamOp:'app',awWallH:'app',awStrokeColor:'app',awFillColor:'app',awGradA:'app',awWave:'app',awGrad:'app',awShade:'app',awShadeShape:'app',awShadeA:'app',awGArr:'app',awGHide:'app',awFs:'app',awFlag:'app',awDur:'app',awTStyle:'app',awTSm:'app',awTGlow:'app',awTTaper:'app',awTW:'app',awTLen:'app',awTInt:'app',
-  awTx:'txt',awTxFont:'txt',awTxBold:'txt',awTxItal:'txt',awTxBg:'txt',awTxOutline:'txt',awFS:'txt',awRot:'txt',awTilt:'txt',awZLabel:'txt',awZFont:'txt',awRStyle:'app',awGradOn:'app',awGradBar:'app',awH3d:'app',awR3Mode:'app',awR3H:'app',awR3Sh:'app',awR3Ol:'app',awR3Ul:'app',awGradOn:'app',awGradCol:'app',awGradPos:'app',awRDbl:'app',awRingO:'app',awRingI:'app',awPLabel:'txt',awPFontT:'txt',awPMode:'txt',awPLS:'txt',awPLC:'txt',awZFontT:'txt',awZMode:'txt',awTxFontT:'txt',awZBold:'txt',awZOutline:'txt',awZRot:'txt',awZLS:'txt',awZLC:'txt',awPtext:'txt',awNum:'txt',awPStyleGrid:'txt',awNStyleGrid:'txt',awOffReset:'txt',
+  awTx:'txt',awTxFont:'txt',awTxBold:'txt',awTxItal:'txt',awTxBg:'txt',awTxOutline:'txt',awFS:'txt',awRot:'txt',awTilt:'txt',awZLabel:'txt',awZFont:'txt',awRStyle:'app',awGradOn:'app',awGradBar:'app',awH3d:'app',awImgChg:'app',awImgW:'app',awImgO:'app',awImgR:'app',awImgBw:'app',awImgBc:'app',awImgSh:'app',awImgP:'suivi',awImgOff:'suivi',awR3Mode:'app',awR3H:'app',awR3Sh:'app',awR3Ol:'app',awR3Ul:'app',awGradOn:'app',awGradCol:'app',awGradPos:'app',awRDbl:'app',awRingO:'app',awRingI:'app',awPLabel:'txt',awPFontT:'txt',awPMode:'txt',awPLS:'txt',awPLC:'txt',awZFontT:'txt',awZMode:'txt',awTxFontT:'txt',awZBold:'txt',awZOutline:'txt',awZRot:'txt',awZLS:'txt',awZLC:'txt',awPtext:'txt',awNum:'txt',awPStyleGrid:'txt',awNStyleGrid:'txt',awOffReset:'txt',
   awMeas:'dist', awHud:'hud',awHudTitle:'hud',awHudBg:'hud',awHudBgA:'hud',awHudVal:'hud',awHudTxt:'hud',awHudFont:'hud',awHudSize:'hud',awHudKeep:'hud',awHudPos:'hud',
   awAppear:'anim',awAppearDur:'anim',awDisap:'anim',awDisapDur:'anim', awChReset:'div' };
 let _aiSecOpen=null;
@@ -11486,6 +11570,7 @@ function _aiwinParams0(){ const pr=document.getElementById('aiwPr'); if(!pr)retu
     B('awDel','onclick',()=>{ a._deleted=true; _followQ=_followQ.filter(j=>j.an!==a); if(a._jobs&&a._jobs.length){ cancelAiJobs(a._jobs); } const i=aiwin.action.aiAnnos.indexOf(a); if(i>=0)aiwin.action.aiAnnos.splice(i,1); aiwin.sel=null; save(); aiwinParams(); renderAiTimeline(); });
     return;
   }
+  if(a.type==='image'&&a.src&&!a.img){ pr.innerHTML=aiImgParamsHTML(a); aiImgParamsWire(a,pr); return; }
   if(a.type==='text3d'){ pr.innerHTML='<b style="color:var(--accent)">🅃 Texte 3D</b>'+t3ParamsHTML(a)+'<button class="btn sm danger" id="awDel" style="width:100%;margin-top:12px">🗑 Supprimer ce dessin</button>'; t3ParamsWire(a,pr); try{stepifyAll(pr);}catch(_){} return; }
   if(a.type==='tactique'){ pr.innerHTML='<b style="color:var(--accent)">🗺 Mini-terrain tactique</b>'+tacParamsHTML(a)+'<button class="btn sm danger" id="awDel" style="width:100%;margin-top:12px">🗑 Supprimer ce dessin</button>'; tacParamsWire(a,pr); return; }
   const isArrow=['arrow','arrowc','arrow3d','darrow','dribble','run'].includes(a.type);
