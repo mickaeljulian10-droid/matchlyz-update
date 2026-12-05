@@ -57,7 +57,7 @@ WORK = _pick_work_dir()
 WORK.mkdir(parents=True, exist_ok=True)
 # Version du MOTEUR : renvoyée à la fin du rendu pour vérifier que le serveur qui tourne est bien à jour
 # (dessins en parallèle). Si le popup n'affiche PAS cette version, c'est qu'un ancien moteur est resté actif.
-SERVER_VERSION = "s73-windows-suivi"
+SERVER_VERSION = "s74-gpu-generique"
 _LAST_ENC = "?"   # dernier encodeur vidéo utilisé (h264_videotoolbox = GPU, libx264 = CPU)
 _LAST_WM = "?"    # dernier état filigrane : on=incrusté · none=aucun wm.png · fail=échec (vidéo d'origine gardée)
 _LAST_WMERR = ""  # dernière erreur ffmpeg du filigrane (diagnostic)
@@ -1441,6 +1441,7 @@ def pnl_field_pts(im, kp_th=0.3434, line_th=0.7867, refine=True):
         im = _suppress_blue(im)   # VEO double tracé : PnLCalib ne doit voir qu'un seul tracé blanc
         t = f.to_tensor(Image.fromarray(cv2.cvtColor(im, cv2.COLOR_BGR2RGB))).float().unsqueeze(0)
         if t.shape[-1] != 960: t = T.Resize((540, 960))(t)
+        if _IS_WIN and _pnl_ort_load() and tuple(t.shape[-2:]) != (540, 960): t = T.Resize((540, 960))(t)   # s74 : taille fixe carte graphique
         t = t.to(dev); _, _, h, w = t.shape
         _T["prep"] = _tm.perf_counter() - _t0
         # VERROU + SYNCHRO GPU : ces deux passes du modèle de calibrage tournent sur le GPU Apple. Sans
@@ -1453,9 +1454,9 @@ def pnl_field_pts(im, kp_th=0.3434, line_th=0.7867, refine=True):
                 # pression mémoire, la 2e passe démarrait pendant que la 1re encodait encore -> « command encoder
                 # already encoding » -> moteur tué. Un sync après CHAQUE passe = plus aucun chevauchement Metal.
                 _ta = _tm.perf_counter()
-                hm = P["m"](t); _gpu_sync()
+                hm = _pnl_run(P, "m", t); _gpu_sync()
                 _tb = _tm.perf_counter(); _T["ia_points"] = _tb - _ta
-                hml = P["ml"](t); _gpu_sync()
+                hml = _pnl_run(P, "ml", t); _gpu_sync()
                 _tc = _tm.perf_counter(); _T["ia_lignes"] = _tc - _tb
                 # post-traitement des heatmaps AUSSI sur le GPU -> on le fait dans le verrou, puis on resynchronise.
                 kp = P["c2d"](P["kpf"](hm[:, :-1, :, :]), threshold=kp_th)
@@ -1522,6 +1523,169 @@ def _pts_field_H(pts, corners_f):
     except Exception:
         return None
 
+# s74 — CALIBRAGE SUR LA CARTE GRAPHIQUE, QUELLE QU'ELLE SOIT (PC Windows).
+# PyTorch pour Windows n'utilise que le processeur (sauf NVIDIA avec une version spéciale de 3 Go). On
+# convertit donc UNE FOIS les 2 réseaux PnLCalib au format ONNX et on les exécute avec ONNX Runtime +
+# DirectML, qui fonctionne sur TOUTE carte graphique DirectX 12 (NVIDIA, AMD, Intel, intégrée ou non).
+# Même réseau, mêmes poids -> même résultat (vérifié à la conversion), seulement plus rapide. Repli
+# automatique sur l'ancien chemin (PyTorch) si quoi que ce soit échoue.
+_PNL_ORT = {"kp": None, "ln": None, "state": "", "prov": "", "ms": None}
+_PNL_ORT_LOCK = threading.Lock()
+def _pnl_onnx_paths():
+    return PNL_DIR / "pnl_kp_960x540.onnx", PNL_DIR / "pnl_lines_960x540.onnx", PNL_DIR / "pnl_onnx.ok"
+def _ort_present():
+    try:
+        import importlib.util as _iu
+        return _iu.find_spec("onnxruntime") is not None
+    except Exception:
+        return False
+def _ort_dml_ok():
+    try:
+        import onnxruntime as _ort
+        return "DmlExecutionProvider" in _ort.get_available_providers()
+    except Exception:
+        return False
+def _pnl_ort_sessions(kp, ln):
+    import onnxruntime as _ort
+    so = _ort.SessionOptions()
+    so.enable_mem_pattern = False                      # exigé par DirectML
+    so.execution_mode = _ort.ExecutionMode.ORT_SEQUENTIAL
+    so.graph_optimization_level = _ort.GraphOptimizationLevel.ORT_ENABLE_ALL
+    last = None
+    for pv in ([("DmlExecutionProvider", {"performance_preference": "high_performance", "device_filter": "gpu"}), "CPUExecutionProvider"],
+               ["DmlExecutionProvider", "CPUExecutionProvider"]):
+        try:
+            return _ort.InferenceSession(str(kp), so, providers=pv), _ort.InferenceSession(str(ln), so, providers=pv)
+        except Exception as e:
+            last = e
+    raise last
+def _pnl_ort_load():
+    """Charge les 2 réseaux DirectML si la conversion a été faite ET validée. True si prêt."""
+    if not _IS_WIN:
+        return False
+    if _PNL_ORT.get("kp") is not None:
+        return True
+    kp, ln, okf = _pnl_onnx_paths()
+    if not (kp.exists() and ln.exists() and okf.exists()) or not _ort_dml_ok():
+        return False
+    with _PNL_ORT_LOCK:
+        if _PNL_ORT.get("kp") is not None:
+            return True
+        try:
+            s1, s2 = _pnl_ort_sessions(kp, ln)
+            _PNL_ORT.update(kp=s1, ln=s2, prov=(s1.get_providers() or ["?"])[0], state="prêt")
+            print("Calibrage terrain : carte graphique (DirectML) ✅", flush=True)
+            return True
+        except Exception as e:
+            _PNL_ORT["state"] = "chargement impossible : %s" % e
+            print("Calibrage carte graphique indisponible -> processeur :", e, flush=True)
+            return False
+def _pnl_run(P, which, t):
+    """Exécute un réseau PnLCalib : carte graphique (DirectML) si prête, sinon PyTorch (inchangé)."""
+    sess = _PNL_ORT.get("kp" if which == "m" else "ln")
+    if sess is not None and tuple(t.shape) == (1, 3, 540, 960):
+        try:
+            import torch
+            y = sess.run(None, {sess.get_inputs()[0].name: t.detach().cpu().numpy()})[0]
+            return torch.from_numpy(y)
+        except Exception as e:
+            _PNL_ORT.update(kp=None, ln=None, state="erreur, repli processeur : %s" % e)
+            print("Calibrage carte graphique : erreur -> repli processeur :", e, flush=True)
+    return P[which](t)
+def _pnl_onnx_export():
+    """Convertit les 2 réseaux PnLCalib en ONNX (960x540) puis VALIDE : mêmes sorties que PyTorch."""
+    import torch, numpy as np, time as _tm
+    was = bool(_PNL)
+    P = get_pnl()
+    if not P:
+        return False
+    kp, ln, okf = _pnl_onnx_paths()
+    try:
+        x0 = torch.zeros(1, 3, 540, 960)
+        for key, path in (("m", kp), ("ml", ln)):
+            part = str(path) + ".part"; done = False; last = None
+            for kw in ({"dynamo": False}, {}, {"dynamo": True}):
+                try:
+                    with torch.no_grad():
+                        torch.onnx.export(P[key], (x0,), part, input_names=["x"], output_names=["y"],
+                                          opset_version=17, do_constant_folding=True, **kw)
+                    done = True; break
+                except Exception as e:
+                    last = e
+            if not done:
+                raise RuntimeError("conversion %s : %s" % (key, last))
+            os.replace(part, str(path))
+        s1, s2 = _pnl_ort_sessions(kp, ln)
+        xr = torch.rand(1, 3, 540, 960)
+        with torch.no_grad():
+            _t0 = _tm.perf_counter(); r1 = P["m"](xr).cpu().numpy(); r2 = P["ml"](xr).cpu().numpy(); _tpt = _tm.perf_counter() - _t0
+        o1 = s1.run(None, {"x": xr.numpy()})[0]; o2 = s2.run(None, {"x": xr.numpy()})[0]
+        e1 = float(np.abs(o1 - r1).max()) / (float(np.abs(r1).max()) + 1e-6)
+        e2 = float(np.abs(o2 - r2).max()) / (float(np.abs(r2).max()) + 1e-6)
+        if o1.shape != r1.shape or o2.shape != r2.shape or e1 > 0.02 or e2 > 0.02:
+            _PNL_ORT["state"] = "résultat différent (écart %.4f / %.4f) -> non utilisé" % (e1, e2)
+            print("Calibrage carte graphique : écart trop grand, on reste sur le processeur", e1, e2, flush=True)
+            return False
+        _t0 = _tm.perf_counter()
+        for _ in range(3):
+            s1.run(None, {"x": xr.numpy()}); s2.run(None, {"x": xr.numpy()})
+        _tg = (_tm.perf_counter() - _t0) / 3
+        okf.write_text("ok %.5f %.5f" % (e1, e2))
+        _PNL_ORT["ms"] = [round(_tpt * 1000), round(_tg * 1000)]
+        print("Calibrage terrain : carte graphique PRÊTE — par ancre : processeur %.0f ms -> carte graphique %.0f ms (x%.1f)"
+              % (_tpt * 1000, _tg * 1000, _tpt / max(1e-3, _tg)), flush=True)
+        return True
+    finally:
+        if not was:   # modèles chargés seulement pour la conversion -> mémoire rendue
+            try:
+                globals()["_PNL"] = None
+                import gc; gc.collect()
+            except Exception:
+                pass
+def _pnl_dml_bg_prepare():
+    """Windows : prépare en arrière-plan le calibrage sur carte graphique (une seule fois)."""
+    try:
+        if pick_device() != "cpu":
+            return                      # carte NVIDIA déjà utilisée par PyTorch (version CUDA)
+        if _pnl_ort_load():
+            return
+        if not _ort_dml_ok():
+            if _ort_present():
+                _PNL_ORT["state"] = "onnxruntime sans DirectML déjà installé -> non modifié"
+                return
+            mk = BASE / ".dml_pip_try"
+            try:
+                if mk.exists() and (time.time() - mk.stat().st_mtime) < 86400:
+                    return
+                mk.write_text(str(time.time()))
+            except Exception:
+                pass
+            _PNL_ORT["state"] = "installation…"
+            print("Accélération PC : installation du calcul sur carte graphique (DirectML) en arrière-plan…", flush=True)
+            _kw = {"creationflags": getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000)} if _IS_WIN else {}
+            r = subprocess.run([_sys0.executable, "-m", "pip", "install", "--disable-pip-version-check", "-q",
+                                "onnxruntime-directml", "onnx", "onnxscript"], capture_output=True, timeout=2400, **_kw)
+            if r.returncode != 0:
+                _PNL_ORT["state"] = "installation échouée"
+                print("Accélération PC : installation DirectML échouée :", (r.stderr or b"")[-300:], flush=True)
+                return
+            try:
+                import importlib as _il; _il.invalidate_caches()
+            except Exception:
+                pass
+            if not _ort_dml_ok():
+                _PNL_ORT["state"] = "DirectML indisponible sur ce PC"
+                return
+        _PNL_ORT["state"] = "conversion…"
+        if _pnl_onnx_export():
+            _pnl_ort_load()
+    except Exception as e:
+        _PNL_ORT["state"] = "échec : %s" % e
+        print("Accélération PC (calibrage carte graphique) :", e, flush=True)
+def _win_accel_bg():
+    _ov_bg_prepare()          # suivi joueurs (OpenVINO)
+    _pnl_dml_bg_prepare()     # calibrage terrain (DirectML, toute carte graphique)
+
 def field_pts(im, minp=15, refine=True):
     """Calibration : PnLCalib (fort) en priorité, sinon repli YOLO-pose 32 points."""
     p = pnl_field_pts(im, refine=refine)
@@ -1543,12 +1707,13 @@ def pnl_reproj_err(im, Hf):
         t = f.to_tensor(Image.fromarray(cv2.cvtColor(im, cv2.COLOR_BGR2RGB))).float().unsqueeze(0)
         if t.shape[-1] != 960:
             t = T.Resize((540, 960))(t)
+        if _IS_WIN and _pnl_ort_load() and tuple(t.shape[-2:]) != (540, 960): t = T.Resize((540, 960))(t)
         t = t.to(P["dev"]); _, _, h, w = t.shape
         # MÊME PROTECTION QUE L'INFÉRENCE PRINCIPALE : verrou + synchro GPU (cette passe n'était ni sérialisée
         # ni synchronisée -> pouvait chevaucher une autre opération Metal -> « command encoder already encoding »).
         with _INFER_LOCK:
             with torch.no_grad():
-                hm = P["m"](t); _gpu_sync()
+                hm = _pnl_run(P, "m", t); _gpu_sync()
                 _kpc_t = P["kpf"](hm[:, :-1, :, :]); _gpu_sync()
         kpc = _kpc_t[0].cpu().numpy()  # (C,1,3) [x,y,score] px réseau
         kw = P["kw"]; errs = []
@@ -2519,7 +2684,19 @@ def _src_dur(path):
         pass
     return 0.0
 
+_SEEKC_LOCKS = {}
+_SEEKC_LOCKS_G = threading.Lock()
 def _ensure_seekable(vpath):
+    """s74 : UNE SEULE conversion à la fois par vidéo. Avant, valider le calibrage lançait le recalage ET le
+    calibrage en même temps : sur un enregistrement d'écran (fréquence variable) les deux ré-encodaient le
+    MÊME fichier _seekc.mp4 en parallèle -> fichier cassé -> extrait vide -> « Failed to open video » et
+    suivi des joueurs non calculé. Le 2e appel attend maintenant la fin du 1er et réutilise son fichier."""
+    with _SEEKC_LOCKS_G:
+        lk = _SEEKC_LOCKS.setdefault(os.path.abspath(str(vpath or "")), threading.Lock())
+    with lk:
+        return _ensure_seekable_unlocked(vpath)
+
+def _ensure_seekable_unlocked(vpath):
     """Les enregistrements du DIRECT sont en WebM/VP9 (MediaRecorder) : le positionnement image par
     image (cap.set POS_MSEC) y est peu fiable (« Not all references are available ») -> le calibrage
     et le suivi extraient des images cassées. On ré-encode donc ces fichiers une fois en MP4 H.264
@@ -6733,7 +6910,7 @@ def calibrate_smart(vkey: str = Form(...), t0: float = Form(0.0), t1: float = Fo
         _cdiag("\n===== NOUVEAU CALIBRAGE  vkey=%s  t0=%.1f t1=%.1f =====" % (os.path.basename(vp), t0, t1))
         try:
             _pp = get_pnl()
-            _cdiag("  plate-forme=%s  appareil IA=%s  PnLCalib=%s" % (_sys0.platform, pick_device(), ("OK" if _pp else "INDISPONIBLE (repli YOLO)")))
+            _cdiag("  plate-forme=%s  appareil IA=%s  PnLCalib=%s  carte graphique=%s" % (_sys0.platform, pick_device(), ("OK" if _pp else "INDISPONIBLE (repli YOLO)"), ("DirectML" if _pnl_ort_load() else "non")))
         except Exception:
             pass
         _cp(pid, 2, "préparation…")
@@ -7111,6 +7288,12 @@ def engine_diag():
     d["device"] = pick_device()
     d["pnl"] = ("chargé" if _PNL else ("ÉCHEC" if _PNL is False else "pas encore chargé"))
     d["openvino_installe"] = _ov_available(); d["openvino_pret"] = _ov_ready(); d["openvino_etat"] = _OV_STATE.get("msg", "")
+    try:
+        d["calibrage_carte_graphique"] = {"directml": _ort_dml_ok(), "pret": _PNL_ORT.get("kp") is not None or _pnl_onnx_paths()[2].exists(),
+                                          "etat": _PNL_ORT.get("state", ""), "fournisseur": _PNL_ORT.get("prov", ""),
+                                          "ms_processeur_vs_carte": _PNL_ORT.get("ms")}
+    except Exception as _e:
+        d["calibrage_carte_graphique"] = str(_e)
     _pm = _PLAYER_MODEL.get("m")
     d["detecteur_joueurs"] = (None if _pm is None else ("OpenVINO" if getattr(_pm, "_ov", False) else ("CoreML" if getattr(_pm, "_coreml", False) else "PyTorch")) + " @%s" % getattr(_pm, "_imgsz", "?"))
     if _DET_SPEED[0]:
@@ -7514,7 +7697,7 @@ def _warmup_models():
     try: _prune_rec_cache(3.0)
     except Exception: pass
     if _IS_WIN:   # s73 : PC -> accélération du suivi joueurs préparée en fond (rien à faire pour l'utilisateur)
-        try: threading.Thread(target=_ov_bg_prepare, daemon=True).start()
+        try: threading.Thread(target=_win_accel_bg, daemon=True).start()
         except Exception: pass
     # Par DÉFAUT on NE PRÉCHARGE PAS les modèles : ils occupent ~4 Go de RAM et, sur un Mac 8 Go,
     # saturent la mémoire -> swap -> TOUT le rendu du montage devient 2× plus lent. Les modèles se

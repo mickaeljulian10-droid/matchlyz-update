@@ -5489,7 +5489,7 @@ document.querySelectorAll('#anno .tool[data-tool]').forEach(b=>b.onclick=()=>{ c
 function resetTo(tool){ anno.tool=tool; anno.lineBuf=null; anno._ap1=null; document.querySelectorAll('#anno [data-tool]').forEach(x=>x.classList.toggle('on', x.dataset.tool===tool)); }
 function resetToSel(){ resetTo('select'); }
 function commitLine(){ if(anno.lineBuf&&anno.lineBuf.length>=2){ const lb=anno.lineBuf.slice(), tool=anno._lbTool||'line'; let d; if(tool==='mur'){ d={type:'mur',pts:lb,x1:lb[0][0],y1:lb[0][1],x2:lb[lb.length-1][0],y2:lb[lb.length-1][1],color:anno.color,w:anno.w,op:anno.op,wallH:0.11,fillA:0.3,strokeA:0.9,anim:anno.anim||0,st:(anno.curState||1)}; } else { d={type:'line',pts:lb,color:anno.color,w:anno.w,op:anno.op,ringW:1,anim:anno.anim||0,st:(anno.curState||1)}; } anno.fz.annotations.push(d); anno.sel=d; save(); } anno.lineBuf=null; anno._lbTool=null; }
-const TOOL_LABELS={select:'Sélection',correct:'Corriger',arrow:'Flèche',arrowc:'Arrondi',arrow3d:'Flèche 3D',darrow:'Double',dribble:'Dribble',run:'Course',line:'Ligne',mur:'Mur',trace:'Trace',circle:'Zone ronde',zone:'Zone carré',spot:'Anneau',proj:'Faisceau',num:'Numéro',ptext:'Texte joueur',speed:'Vitesse',offside:'Hors-jeu',rule:'Règle',chrono:'Chrono',vision:'Vision',ghost:'Fantôme',zoom:'Zoom',text:'Texte',zonef:'Zone T.',circlef:'Cercle T.',poly:'Polygone',image:'Image',field:'Terrain',offside:'Hors-jeu',bdot:'Marqueur',cone:'Cône',disc:'Coupelle',ladder:'Échelle',ball:'Ballon',jersey:'Maillot',teamA:'Équipe A',teamB:'Équipe B',shade:'Ombre',plot:'Plot',minigoal:'Petit but'};
+const TOOL_LABELS={tactique:'Mini-terrain',select:'Sélection',correct:'Corriger',arrow:'Flèche',arrowc:'Arrondi',arrow3d:'Flèche 3D',darrow:'Double',dribble:'Dribble',run:'Course',line:'Ligne',mur:'Mur',trace:'Trace',circle:'Zone ronde',zone:'Zone carré',spot:'Anneau',proj:'Faisceau',num:'Numéro',ptext:'Texte joueur',speed:'Vitesse',offside:'Hors-jeu',rule:'Règle',chrono:'Chrono',vision:'Vision',ghost:'Fantôme',zoom:'Zoom',text:'Texte',zonef:'Zone T.',circlef:'Cercle T.',poly:'Polygone',image:'Image',field:'Terrain',offside:'Hors-jeu',bdot:'Marqueur',cone:'Cône',disc:'Coupelle',ladder:'Échelle',ball:'Ballon',jersey:'Maillot',teamA:'Équipe A',teamB:'Équipe B',shade:'Ombre',plot:'Plot',minigoal:'Petit but'};
 const TWOCLICK=['arrow','arrowc','arrow3d','darrow','dribble','run','circle','zone','shade'];
 // Le mappage terrain sur ARRÊT SUR IMAGE est retiré (le mappage manuel reste dans le Suivi IA). Plus d'outils field/offside ici.
 const ANNO_GROUPS=[['',['select']],['Flèches',['arrow','arrowc','arrow3d','darrow','dribble']],['Commun',['line','mur','proj','spot','circle','zone','shade','vision','ghost','zoom','text','image']],['Joueur',['num','ptext']]];
@@ -7163,7 +7163,16 @@ function aiBar(html){ let b=document.getElementById('aibar'); if(!b){ b=document
 function aiBarHide(){ const b=document.getElementById('aibar'); if(b)b.classList.add('hidden'); }
 function smoothTrack(pts){ if(!pts||pts.length<3)return pts; const o=pts.map(p=>({...p})); for(let i=1;i<pts.length-1;i++){ const a=pts[i-1],b=pts[i],c=pts[i+1]; o[i].x=(a.x+2*b.x+c.x)/4; o[i].y=(a.y+2*b.y+c.y)/4; if(a.w!=null&&c.w!=null){ o[i].w=(a.w+2*b.w+c.w)/4; o[i].h=(a.h+2*b.h+c.h)/4; } } return o; }
 function smoothMedian(pts){ if(!pts||pts.length<5)return pts; const med=arr=>arr.slice().sort((a,b)=>a-b)[2]; const o=pts.map(p=>({...p})); for(let i=2;i<pts.length-2;i++){ o[i].x=med([pts[i-2].x,pts[i-1].x,pts[i].x,pts[i+1].x,pts[i+2].x]); o[i].y=med([pts[i-2].y,pts[i-1].y,pts[i].y,pts[i+1].y,pts[i+2].y]); } return o; }
-function smoothTrk(pts){ return smoothTrack(smoothMedian(pts)); }
+function _smoothTrk0(pts){ return smoothTrack(smoothMedian(pts)); }
+function smoothTrk(pts){ return _cutOffscreen(_smoothTrk0(pts)); }
+// On coupe la piste au 1er instant où, 3 points de suite, le joueur est au bord de l'image (sorti du cadre) ou,
+// terrain calibré, ses pieds sont HORS du terrain (tribunes, panneaux). Le tracker ne peut plus le suivre : il
+// accrochait n'importe quoi. Au moins 2 points sont toujours gardés.
+function _cutOffscreen(pts){ try{ if(!pts||pts.length<4)return pts; const act=(typeof aiwin!=='undefined'&&aiwin&&aiwin.action)?aiwin.action:null; const cal=!!(act&&typeof hasCalib==='function'&&hasCalib(act));
+  // marge LARGE (10 m) : un joueur collé aux panneaux du fond ne doit jamais être coupé ; seuls les vrais départs
+  // dans les tribunes / hors image comptent, et seulement s'ils durent (10 points) et après la 1re seconde.
+  const bad=p=>{ if(p.x<0.006||p.x>0.994||p.y>0.998)return true; if(cal){ const f=imgToField(act,p.x,p.y,p.t); if(f&&isFinite(f[0])&&(f[0]<-12||f[0]>117||f[1]<-10||f[1]>78))return true; } return false; };
+  const t0=pts[0].t; let run=0; for(let i=0;i<pts.length;i++){ if(pts[i].t-t0>1&&bad(pts[i])){ run++; if(run>=10){ const cut=Math.max(2,i-9); return pts.slice(0,cut); } } else run=0; } }catch(e){} return pts; }
 async function ensureDetBoxes(){ const a=aiwin.action; if(!a)return; if(aiwin._detRunning)return; aiwin._detRunning=true;
   try{ return await _ensureDetBoxesInner(a); } finally{ aiwin._detRunning=false; } }
 async function _ensureDetBoxesInner(a){ const blob=await getVideoBlob(); if(!blob)return; const vkey=_aiSrcVkey(blob);
@@ -7345,12 +7354,13 @@ function renderDynPanel(){ const a=aiDyn.action, nt=(a.tracks||[]).length+(a.lin
 }
 function aiDynEnd(){ aiDyn.active=false; if(aiDyn.raf)cancelAnimationFrame(aiDyn.raf); aiDyn.raf=0; aiDyn.pendingLine=null; const cvt=$('trkcv'); if(cvt){ cvt.style.pointerEvents='none'; cvt.style.cursor=''; } const p=document.getElementById('aipanel'); if(p)p.classList.add('hidden'); aiBarHide(); save(); ensureTrkCv(); layoutTrkCv(); drawTracks(vid.currentTime); startTrkLoop(); }
 // ===================== FENÊTRE DÉDIÉE SUIVI IA (catalogue unifié + timeline + params) =====================
-const AIWIN_TOOLS=[['select','🖱'],['correct','✋'],['arrow','➤'],['arrowc','⤴'],['arrow3d','⌒'],['darrow','⇄'],['dribble','〽'],['run','〰'],['line','⎯'],['mur','🧱'],['trace','🐾'],['circle','◯'],['zone','▭'],['spot','◉'],['proj','🔦'],['num','①'],['ptext','🅣'],['speed','🚀'],['offside','⚑'],['rule','📏'],['chrono','⏱'],['vision','👁'],['ghost','👻'],['zoom','🔍'],['text','T'],['zonef','◳'],['circlef','⊚'],['poly','⬠'],['bdot','⬤'],['cone','🔺'],['disc','🟢'],['ladder','🪜'],['ball','⚽'],['jersey','👕'],['teamA','🅰'],['teamB','🅱'],['shade','🌗'],['plot','🚩'],['minigoal','🥅'],['image','🖼']];
+const AIWIN_TOOLS=[['select','🖱'],['correct','✋'],['arrow','➤'],['arrowc','⤴'],['arrow3d','⌒'],['darrow','⇄'],['dribble','〽'],['run','〰'],['line','⎯'],['mur','🧱'],['trace','🐾'],['circle','◯'],['zone','▭'],['spot','◉'],['proj','🔦'],['num','①'],['ptext','🅣'],['speed','🚀'],['offside','⚑'],['rule','📏'],['chrono','⏱'],['tactique','🗺'],['vision','👁'],['ghost','👻'],['zoom','🔍'],['text','T'],['zonef','◳'],['circlef','⊚'],['poly','⬠'],['bdot','⬤'],['cone','🔺'],['disc','🟢'],['ladder','🪜'],['ball','⚽'],['jersey','👕'],['teamA','🅰'],['teamB','🅱'],['shade','🌗'],['plot','🚩'],['minigoal','🥅'],['image','🖼']];
 const BOARD_EQUIP_TYPES=['bdot','cone','disc','ladder','ball','jersey','plot','minigoal','image'];
 const boardImgCache={};
 const AIWIN_DIR=['arrow','arrowc','arrow3d','darrow','dribble','run','line','circle','zone','mur'];
 const _IS='stroke="#e6f0ea" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"';
 const ICON_SVG={
+ tactique:'<svg viewBox="0 0 24 24"><rect x="2.5" y="5" width="19" height="14" rx="2" stroke="#e6f0ea" stroke-width="1.8" fill="none"/><path d="M12 5v14" stroke="#e6f0ea" stroke-width="1.5"/><circle cx="7" cy="10" r="1.6" fill="#e6564e"/><circle cx="8" cy="15" r="1.6" fill="#e6564e"/><circle cx="16" cy="9" r="1.6" fill="#4fa3e0"/><circle cx="17" cy="14.5" r="1.6" fill="#4fa3e0"/></svg>',
  select:'<svg viewBox="0 0 24 24"><path d="M5 3l13 6.5-5.5 1.8L10.5 18z" fill="#e6f0ea"/></svg>',
  image:'<svg viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="14" rx="2.5" '+_IS+'/><circle cx="8.5" cy="10" r="1.7" '+_IS+'/><path d="M4.5 18l5-5 3.3 3.3 3-3 3.7 3.7" '+_IS+'/></svg>',
  correct:'<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="6" '+_IS+'/><path d="M12 2v3M12 19v3M2 12h3M19 12h3" '+_IS+'/></svg>',
@@ -7454,19 +7464,420 @@ function _holdElapsed(act){ try{
     if(window._mFzHold && window._mFzHold.a===act && window._mFzHold.fz){ return {el:Math.max(0,window._mFzHold.el||0), dur:(window._mFzHold.fz.dur||3)}; }
     if(typeof aiwin!=='undefined' && aiwin && aiwin._hold && aiwin.action===act){ const el=((performance.now?performance.now():Date.now())-(aiwin._hold.start||0))/1000; return {el:Math.max(0,el), dur:(aiwin._hold.dur||3)}; }
   }catch(e){} return null; }
+/* ===== s74 : TRAÎNÉE DU BALLON — courbe lissée (Catmull-Rom sur le temps) + 8 styles ===== */
+const TRAIL_STYLES=[['classique','Ligne nette'],['comete','Comète'],['fumee','Fumée'],['flammes','Flammes'],['neon','Néon'],['fleche','Flèche'],['fantomes','Fantômes'],['pointilles','Pointillés'],['vitesse','Vitesse']];
+const TRAIL_DEFCOL={classique:'#FFFFFF',comete:'#5FCB7E',fumee:'#FFFFFF',flammes:'#E58A3C',neon:'#5FCB7E',fleche:'#EFC94C',fantomes:'#FFFFFF',pointilles:'#5FCB7E',vitesse:'#FFFFFF'};
+function _trCR(p0,p1,p2,p3,u){ const u2=u*u,u3=u2*u; return .5*((2*p1)+(-p0+p2)*u+(2*p0-5*p1+4*p2-p3)*u2+(-p0+3*p1-3*p2+p3)*u3); }
+// Position lissée à l'instant s : passe EXACTEMENT par chaque point posé, sans à-coup entre deux points.
+function trailAt(K,s){ const n=K.length; if(!n)return null; const cp=p=>({t:s,x:p.x,y:p.y,w:p.w,h:p.h}); if(n===1||s<=K[0].t)return cp(K[0]); if(s>=K[n-1].t)return cp(K[n-1]);
+  let lo=0,hi=n-1; while(hi-lo>1){ const m=(lo+hi)>>1; if(K[m].t<=s)lo=m; else hi=m; }
+  const a=K[Math.max(0,lo-1)],b=K[lo],c=K[lo+1],d=K[Math.min(n-1,lo+2)],u=(s-b.t)/((c.t-b.t)||1);
+  const L=(p,q)=>(p!=null&&q!=null)?p+(q-p)*u:(p!=null?p:q);
+  return {t:s,x:_trCR(a.x,b.x,c.x,d.x,u),y:_trCR(a.y,b.y,c.y,d.y,u),w:L(b.w,c.w),h:L(b.h,c.h)}; }
+function trailSamples(K,t0,t1,step){ const out=[]; if(!(t1>t0)||!K.length)return out; const n=Math.max(2,Math.min(500,Math.ceil((t1-t0)/(step||1/120)))); for(let i=0;i<=n;i++)out.push(trailAt(K,t0+(t1-t0)*i/n)); return out; }
+function _trR(q,W,H){ const r=Math.min((q.w||0.014)*W,(q.h||0.025)*H)/2; return Math.max(W*0.0025,Math.min(W*0.02,r)); }
+function _trRnd(n){ const s=Math.sin(n*12.9898+78.233)*43758.5453; return s-Math.floor(s); }
+function _trA(h,a){ a=Math.max(0,Math.min(1,a)); const n=parseInt(String(h||'#ffffff').slice(1,7),16)||0; return 'rgba('+(n>>16&255)+','+(n>>8&255)+','+(n&255)+','+a+')'; }
+function _trMix(h,m,f){ const n=parseInt(String(h).slice(1,7),16)||0, r=n>>16&255,g=n>>8&255,b=n&255; return [Math.round(r+(m[0]-r)*f),Math.round(g+(m[1]-g)*f),Math.round(b+(m[2]-b)*f)]; }
+function drawBallTrail(c,W,H,an,t,K,alpha){
+  const KICK=K[0].t, END=K[K.length-1].t; if(t<KICK-0.02)return;
+  const head=Math.min(t,END), fade=t>END?Math.max(0,1-(t-END)/0.45):1; if(fade<=0)return;
+  const I=(an.tint!=null?an.tint:1)*fade*(alpha==null?1:alpha)*(an.op==null?1:an.op), Wd=(an.tw!=null?an.tw:1), len=(an.tlen!=null?an.tlen:0.35), col=an.color||TRAIL_DEFCOL[an.tstyle]||'#5FCB7E', k=W/1080;
+  const at=s=>{ const q=trailAt(K,s); return {t:s,x:q.x*W,y:q.y*H,r:_trR(q,W,H)}; };
+  const path=(a,b,step)=>{ const out=[]; if(b<a)return out; const n=Math.max(1,Math.min(700,Math.ceil((b-a)/step))); for(let i=0;i<=n;i++)out.push(at(a+(b-a)*i/n)); return out; };
+  const parts=(life,rate,fn)=>{ const t0=Math.max(KICK,t-life); let n=Math.floor(t0*rate); for(let ts=n/rate;ts<=head;ts+=1/rate,n++){ if(ts<t0)continue; const age=t-ts; if(age<0||age>life)continue; const q=at(ts), q0=at(Math.max(KICK,ts-0.03)), sf=Math.min(1,Math.hypot(q.x-q0.x,q.y-q0.y)/0.03/(W*0.5)); if(sf<0.04)continue; fn(q,age/life,n,sf); } };   // sf : ballon lent (roule) -> peu de fumée, pas de tas au départ
+  const st=an.tstyle; c.save(); c.lineCap='round'; c.lineJoin='round';
+  if(st==='comete'){ const p=path(Math.max(KICK,head-len),head,1/240); if(p.length>1){ c.globalCompositeOperation='lighter';
+      for(let pass=0;pass<3;pass++){ for(let i=1;i<p.length;i++){ const u=i/(p.length-1),a=p[i-1],b=p[i]; const wv=[2.6,1.4,.55][pass]*b.r*Wd*u, al=[.10,.25,.9][pass]*u*I;
+        c.strokeStyle=pass===2?_trA('#ffffff',al):_trA(col,al); c.lineWidth=Math.max(.5,wv); c.beginPath(); c.moveTo(a.x,a.y); c.lineTo(b.x,b.y); c.stroke(); } }
+      const h=p[p.length-1], R=h.r*3*Wd, g=c.createRadialGradient(h.x,h.y,0,h.x,h.y,R); g.addColorStop(0,_trA('#ffffff',.55*I)); g.addColorStop(.4,_trA(col,.35*I)); g.addColorStop(1,_trA(col,0)); c.fillStyle=g; c.beginPath(); c.arc(h.x,h.y,R,0,7); c.fill(); } }
+  else if(st==='fumee'){ const life=len*2.4+.3, tint=_trMix(col,[255,255,255],0);
+    parts(life,240,(q,a,n,sf)=>{ const ang=_trRnd(n)*6.28, sp=(8+_trRnd(n+1)*22)*k; const x=q.x+Math.cos(ang)*sp*a*1.4+(_trRnd(n+5)-.5)*q.r*.6, y=q.y+Math.sin(ang)*sp*a-18*k*a*a;
+      const r=q.r*Wd*(1+a*3.6)*(.7+_trRnd(n+2)*.6), al=(1-a)*(1-a)*.34*I*sf*(.6+_trRnd(n+3)*.8); const sh=.82+_trRnd(n+4)*.18;
+      const cc=[Math.round(tint[0]*sh),Math.round(tint[1]*sh),Math.round(tint[2]*sh)], g=c.createRadialGradient(x,y,0,x,y,r); g.addColorStop(0,'rgba('+cc+','+Math.min(1,al)+')'); g.addColorStop(1,'rgba('+cc+',0)'); c.fillStyle=g; c.beginPath(); c.arc(x,y,r,0,7); c.fill(); }); }
+  else if(st==='flammes'){ c.globalCompositeOperation='lighter'; const life=len*1.1+.12, c0=_trMix(col,[255,250,215],.8), c1=_trMix(col,[255,255,255],0), c2=_trMix(col,[120,10,0],.45);
+    parts(life,300,(q,a,n,sf)=>{ const x=q.x+(_trRnd(n)-.5)*q.r*1.2*(1+a*2), y=q.y+(_trRnd(n+1)-.5)*q.r*1.2-q.r*2.2*a*(.5+_trRnd(n+2)); const r=q.r*Wd*(1.5-a*1.1)*(.6+_trRnd(n+3)*.7); if(r<=0)return;
+      const cc=a<.25?c0:(a<.55?c1:c2), al=Math.min(1,(1-a)*.42*I*sf), g=c.createRadialGradient(x,y,0,x,y,r); g.addColorStop(0,'rgba('+cc+','+al+')'); g.addColorStop(1,'rgba('+c2+',0)'); c.fillStyle=g; c.beginPath(); c.arc(x,y,r,0,7); c.fill(); });
+    const h=at(head), R=h.r*2.6*Wd, g=c.createRadialGradient(h.x,h.y,0,h.x,h.y,R); g.addColorStop(0,'rgba('+c0+','+Math.min(1,.5*I)+')'); g.addColorStop(1,'rgba('+c1+',0)'); c.fillStyle=g; c.beginPath(); c.arc(h.x,h.y,R,0,7); c.fill(); }
+  else if(st==='neon'){ const q=path(Math.max(KICK,head-(an.tlen!=null?an.tlen:len*3)),head,1/240); if(q.length>1){ c.globalCompositeOperation='lighter';
+      const ribbon=(wfn,style)=>{ const Lf=[],Rt=[]; for(let i=0;i<q.length;i++){ const a=q[Math.max(0,i-1)],b=q[Math.min(q.length-1,i+1)]; const dx=b.x-a.x,dy=b.y-a.y,m=Math.hypot(dx,dy)||1,nx=-dy/m,ny=dx/m,w=wfn(i/(q.length-1),q[i]); Lf.push([q[i].x+nx*w,q[i].y+ny*w]); Rt.push([q[i].x-nx*w,q[i].y-ny*w]); }
+        c.beginPath(); c.moveTo(Lf[0][0],Lf[0][1]); Lf.forEach(p=>c.lineTo(p[0],p[1])); Rt.reverse().forEach(p=>c.lineTo(p[0],p[1])); c.closePath(); c.fillStyle=style; c.fill(); };
+      c.shadowColor=col; c.shadowBlur=18*Wd*k; ribbon((u,p)=>p.r*.55*Wd*(.25+.75*u),_trA(col,.55*I)); c.shadowBlur=0; ribbon((u,p)=>p.r*.18*Wd*(.2+.8*u),_trA('#ffffff',.9*I)); } }
+  else if(st==='fleche'){ // MÊME rendu que la flèche Dribble de l'app (sous-couche, pointe, style de trait)
+    const p=path(an.tlen!=null?Math.max(KICK,head-an.tlen):KICK,head,1/240); if(p.length>2){ const h=p[p.length-1]; const q=p.filter(x=>Math.hypot(x.x-h.x,x.y-h.y)>h.r*1.6);
+      if(q.length>1){ const step=Math.max(1,Math.ceil(q.length/40)), sub=[]; for(let i=0;i<q.length;i+=step)sub.push(q[i]); if(sub[sub.length-1]!==q[q.length-1])sub.push(q[q.length-1]);
+        const l=sub[sub.length-1], dx=h.x-l.x, dy=h.y-l.y, m=Math.hypot(dx,dy)||1, tip=[h.x-dx/m*h.r*1.1, h.y-dy/m*h.r*1.1];
+        const pts=sub.map(x=>[x.x/W,x.y/H]); pts.push([tip[0]/W,tip[1]/H]);
+        window._drawAlpha=Math.min(1,I); drawShape(c,W,H,{type:'dribble',pts:pts,color:col,w:(an.w||1)*Wd,op:1,head:an.head||1,underColor:an.underColor,outlineColor:an.outlineColor,outlineW:an.outlineW,dashStyle:an.dashStyle,dash:an.dash}); } } }
+  else if(st==='fantomes'){ const n=6,gap=len/n; for(let i=n;i>=1;i--){ const tt=head-i*gap; if(tt<KICK)continue; const q=at(tt),a=(1-i/(n+1))*.6*I;
+      c.fillStyle=_trA(col,a*.5); c.strokeStyle=_trA(col,a); c.lineWidth=1.5*k; c.beginPath(); c.arc(q.x,q.y,q.r*Wd*.95,0,7); c.fill(); c.stroke(); } }
+  else if(st==='pointilles'){ const p=path(KICK,END,1/480); let acc=0,last=p[0]; const gap=10*Wd*k;
+    for(const q of p){ acc+=Math.hypot(q.x-last.x,q.y-last.y); last=q; if(acc<gap)continue; acc=0; const done=q.t<=head; c.fillStyle=done?_trA(col,.95*I):_trA('#ffffff',.28*I); c.beginPath(); c.arc(q.x,q.y,Math.max(1.6*k,q.r*.28*Wd),0,7); c.fill(); }
+    const h=at(head); c.strokeStyle=_trA(col,.9*I); c.lineWidth=2.5*k; c.beginPath(); c.arc(h.x,h.y,h.r*1.6*Wd,0,7); c.stroke(); }
+  else if(st==='vitesse'){ const h=at(head), b=at(Math.max(KICK,head-.05)); let dx=h.x-b.x,dy=h.y-b.y,m=Math.hypot(dx,dy)||1; dx/=m; dy/=m;
+    for(let i=0;i<9;i++){ const off=(i-4)*h.r*.32*Wd, ln=h.r*(4+_trRnd(i+Math.floor(head*30))*5)*Wd*(1-Math.abs(i-4)/6); const sx=h.x-dx*h.r*1.4-dy*off, sy=h.y-dy*h.r*1.4+dx*off;
+      const g=c.createLinearGradient(sx,sy,sx-dx*ln,sy-dy*ln); g.addColorStop(0,_trA(col,.85*I)); g.addColorStop(1,_trA(col,0)); c.strokeStyle=g; c.lineWidth=Math.max(1.2*k,h.r*.2*Wd); c.beginPath(); c.moveTo(sx,sy); c.lineTo(sx-dx*ln,sy-dy*ln); c.stroke(); }
+    c.strokeStyle=_trA(col,.8*I); c.lineWidth=2*k; c.beginPath(); c.arc(h.x,h.y,h.r*1.25*Wd,0,7); c.stroke(); }
+  c.restore(); }
+// Mappage manuel en mode BALLON : clic = CENTRE du ballon (pas les pieds), taille d'un ballon (pas d'un joueur),
+// et la vidéo avance d'1 ou 2 images à chaque clic (un tir va trop vite pour 0,33 s).
+function _manBallUp(nx,ny,lx,ly,moved,a,rect){
+  let an=aiwin._manAnno; const asp=(rect&&rect.dh)?rect.dw/rect.dh:16/9;
+  if(!an){ an=mkAnno('spot'); an.space='player'; an.trackOnly=true; an.manual=true; an.manualLock=true; an.ball=true; an.trk=[]; an.tin=a.in; an.tout=a.out; an.corr=[]; an._w=0.012; an._h=0.012*asp; a.aiAnnos=a.aiAnnos||[]; a.aiAnnos.push(an); aiwin._manAnno=an; }
+  an.trk=an.trk.filter(p=>Math.abs(p.t-vid.currentTime)>0.004);
+  if(moved){ const w=Math.max(0.004,Math.abs(lx-nx)), h=Math.max(0.004,Math.abs(ly-ny)); const sz=Math.max(w,h/asp); an._w=sz; an._h=sz*asp; an.trk.push({t:+vid.currentTime.toFixed(3),x:(nx+lx)/2,y:(ny+ly)/2,w:an._w,h:an._h}); }
+  else an.trk.push({t:+vid.currentTime.toFixed(3),x:nx,y:ny,w:an._w,h:an._h});
+  an.trk.sort((u,v)=>u.t-v.t); save(); renderAiTimeline(); aiwinParams();
+  const fr=Math.max(1,+(aiwin._manBallStep||2)); const nt=Math.min(a.out, vid.currentTime+fr/aiwinFps()); if(nt>vid.currentTime+0.001) seekTo(nt); }
+function _manModeHTML(mm){ const ball=!!aiwin._manBall, lock=!!(mm&&aiwin._manAnno); const b=(on,id,txt)=>'<button type="button" class="btn sm'+(on?' acc':'')+'" id="'+id+'" style="flex:1"'+(lock?' disabled':'')+'>'+txt+'</button>';
+  let h='<div style="font-size:11.5px;color:#9fb5ac;margin-bottom:4px">Je suis :</div><div style="display:flex;gap:6px;margin-bottom:8px">'+b(!ball,'mmJ','🏃 Un joueur')+b(ball,'mmB','⚽ Le ballon')+'</div>';
+  if(ball){ const s=+(aiwin._manBallStep||2); h+='<div style="font-size:11.5px;color:#9fb5ac;margin-bottom:4px">Avance à chaque clic :</div><div style="display:flex;gap:6px;margin-bottom:8px">'+[1,2,4].map(n=>'<button type="button" class="btn xs'+(s===n?' acc':'')+'" data-mbs="'+n+'" style="flex:1'+(s===n?';background:#00e08f;color:#06210f;font-weight:800;border-color:#00e08f':'')+'">'+n+' image'+(n>1?'s':'')+'</button>').join('')+'</div>'
+    +'<div class="hint" style="margin:-2px 0 8px">Clique le <b>centre du ballon</b> à chaque image. Glisse un petit carré dessus pour régler sa taille (quand il s\'éloigne, il rétrécit). La trajectoire est lissée entre tes points.</div>'; }
+  return h; }
+function _manModeWire(){ const j=document.getElementById('mmJ'), b=document.getElementById('mmB');
+  if(j)j.onclick=()=>{ aiwin._manBall=false; aiwinParams(); }; if(b)b.onclick=()=>{ aiwin._manBall=true; aiwinParams(); };
+  document.querySelectorAll('[data-mbs]').forEach(x=>x.onclick=()=>{ aiwin._manBallStep=+x.dataset.mbs; aiwinParams(); }); }
+/* ===== s74b : MOUVEMENT DE LA CAMÉRA (sans calibrage) — pour recaler la traînée du ballon ===== */
+// On compare chaque image à la précédente (vidéo réduite à 200 px de large, en gris) par blocs : chaque bloc
+// donne son décalage, on garde la MÉDIANE (un joueur qui bouge dans un bloc ne fausse pas le résultat).
+// Résultat : [{t,x,y}] = déplacement cumulé du décor (coordonnées normalisées 0..1) depuis le début.
+const _camJobs=new WeakSet();
+function camAt(cm,t){ if(!cm||!cm.length)return [0,0]; if(t<=cm[0].t)return [cm[0].x,cm[0].y]; const n=cm.length; if(t>=cm[n-1].t)return [cm[n-1].x,cm[n-1].y];
+  let lo=0,hi=n-1; while(hi-lo>1){ const m=(lo+hi)>>1; if(cm[m].t<=t)lo=m; else hi=m; } const a=cm[lo],b=cm[hi],u=(t-a.t)/((b.t-a.t)||1); return [a.x+(b.x-a.x)*u,a.y+(b.y-a.y)*u]; }
+async function _camEstimate(src,t0,t1,box){
+  const v=document.createElement('video'); v.muted=true; v.preload='auto'; v.playsInline=true; v.src=src;
+  await new Promise((res,rej)=>{ v.onloadeddata=res; v.onerror=()=>rej(new Error('video')); setTimeout(()=>rej(new Error('timeout')),15000); });
+  const Wc=200, Hc=Math.max(40,Math.round(Wc*(v.videoHeight||9)/(v.videoWidth||16))); const cv=document.createElement('canvas'); cv.width=Wc; cv.height=Hc; const cx=cv.getContext('2d',{willReadFrequently:true});
+  const grab=async t=>{ await new Promise(r=>{ const f=()=>{ v.removeEventListener('seeked',f); r(); }; v.addEventListener('seeked',f); v.currentTime=Math.max(0,Math.min((v.duration||t)-0.001,t)); }); cx.drawImage(v,0,0,Wc,Hc); const d=cx.getImageData(0,0,Wc,Hc).data, g=new Float32Array(Wc*Hc); for(let i=0;i<g.length;i++)g[i]=d[i*4]*.3+d[i*4+1]*.59+d[i*4+2]*.11; return g; };
+  const R=8, M=10, COLS=4, ROWS=Math.max(3,Math.round(4*Hc/Wc)), bw=(Wc-2*M)/COLS/2, bh=(Hc-2*M)/ROWS/2, NB=COLS*ROWS*4, NO=(2*R+1)*(2*R+1);
+  // ZONE : seulement le décor AUTOUR de la trajectoire (même profondeur que le ballon -> pas d'erreur de parallaxe)
+  const bx0=box?Math.max(0,box[0]):0, by0=box?Math.max(0,box[1]):0, bx1=box?Math.min(1,box[2]):1, by1=box?Math.min(1,box[3]):1;
+  const bix=[]; for(let y=M;y<Hc-M;y+=2)for(let x=M;x<Wc-M;x+=2){ if(x/Wc<bx0||x/Wc>bx1||y/Hc<by0||y/Hc>by1)continue; bix.push([y*Wc+x, Math.min(ROWS*2-1,Math.floor((y-M)/bh))*COLS*2+Math.min(COLS*2-1,Math.floor((x-M)/bw))]); }
+  const step=1/30, a=Math.max(0,t0-0.05), b=Math.min((v.duration||t1+1)-0.01,t1+0.6);
+  const out=[{t:+a.toFixed(4),x:0,y:0}]; let prev=await grab(a), X=0, Y=0;
+  const med=arr=>{ const s=arr.slice().sort((p,q)=>p-q); const n=s.length; return n?(n%2?s[(n-1)/2]:(s[n/2-1]+s[n/2])/2):0; };
+  for(let t=a+step;t<=b+1e-6;t+=step){ const cur=await grab(t); const S=new Float64Array(NB*NO);
+    for(let dy=-R,o=0;dy<=R;dy++)for(let dx=-R;dx<=R;dx++,o++){ const off=dy*Wc+dx; for(let k=0;k<bix.length;k++){ const q=bix[k]; S[q[1]*NO+o]+=Math.abs(cur[q[0]+off]-prev[q[0]]); } }
+    const ex=[],ey=[];
+    for(let bi=0;bi<NB;bi++){ let best=1e30,bo=0,sum=0; for(let o=0;o<NO;o++){ const s=S[bi*NO+o]; sum+=s; if(s<best){best=s;bo=o;} } const mean=sum/NO; if(!(mean>0)||(mean-best)/mean<0.25)continue;   // bloc sans texture (ciel, pelouse unie) -> ignoré
+      const by=Math.floor(bo/(2*R+1))-R, bx=bo%(2*R+1)-R; let fx=bx, fy=by; const g=(dx,dy)=>S[bi*NO+(dy+R)*(2*R+1)+(dx+R)];
+      if(Math.abs(bx)<R){ const m=g(bx-1,by),p=g(bx+1,by),den=m-2*best+p; if(den>0)fx+=0.5*(m-p)/den; }
+      if(Math.abs(by)<R){ const m=g(bx,by-1),p=g(bx,by+1),den=m-2*best+p; if(den>0)fy+=0.5*(m-p)/den; }
+      ex.push(fx); ey.push(fy); }
+    if(ex.length>=3){ X+=med(ex)/Wc; Y+=med(ey)/Hc; }
+    out.push({t:+t.toFixed(4),x:X,y:Y}); prev=cur; }
+  try{ v.removeAttribute('src'); v.load(); }catch(e){}
+  return out; }
+function _camBox(K){ let x0=1,y0=1,x1=0,y1=0; K.forEach(p=>{ x0=Math.min(x0,p.x); x1=Math.max(x1,p.x); y0=Math.min(y0,p.y); y1=Math.max(y1,p.y); }); const m=0.12; return [x0-m,y0-m,x1+m,y1+m]; }
+// Mouvement caméra pour cette trace (calculé UNE fois, en arrière-plan, puis mémorisé dans le dessin).
+function trailCam(an,K){ const t0=K[0].t, t1=K[K.length-1].t, c=an.cam;
+  if(c&&c.length&&c[0].t<=t0+0.06&&c[c.length-1].t>=t1-0.02)return c;
+  if(!_camJobs.has(an)&&!an._camFail&&typeof vid!=='undefined'&&vid&&vid.src){ _camJobs.add(an);
+    _camEstimate(vid.src,t0,t1,_camBox(K)).then(r=>{ an.cam=r; _camJobs.delete(an); try{save();}catch(e){} try{aiwinDraw();}catch(e){} })
+      .catch(e=>{ _camJobs.delete(an); an._camFail=1; try{console.warn('cam',e);}catch(_){} }); }
+  return (c&&c.length)?c:null; }
+/* ===== s75 : MINI-TERRAIN TACTIQUE (façon jeu vidéo) — positions des 2 équipes, gardiens, ballon ===== */
+// Données : pistes du Suivi IA (joueurs) + lignes manuelles + ballon manuel, converties en coordonnées TERRAIN
+// (105 x 68 m) grâce au calibrage. Les équipes sont reconnues à la COULEUR DU MAILLOT (2 groupes), les couleurs
+// à part = gardiens (dans leur surface) ou arbitre (caché par défaut). Tout est figé dans le dessin (an.mm)
+// -> l'export vidéo et le montage n'ont besoin de rien d'autre.
+window._tacRects=window._tacRects||{};
+const TAC_DEF={A:'#E6564E',B:'#25397F',GK:'#EFC94C',R:'#000000'};   // rouge, bleu foncé, gardiens jaunes, arbitre noir
+const _tacBusy=new WeakSet(), _tacTimers=new WeakMap(), _tacPend=new WeakMap();
+function _tacHex(c){ return '#'+c.map(v=>Math.max(0,Math.min(255,Math.round(v))).toString(16).padStart(2,'0')).join(''); }
+function _tacVivid(c){ const mx0=Math.max(...c), mn0=Math.min(...c); if(mx0-mn0<45){ const m=(c[0]+c[1]+c[2])/3; return m>140?[242,242,242]:(m<75?[34,34,40]:[150,150,155]); }   // maillot blanc / noir / gris : pas de fausse couleur
+  const m=(c[0]+c[1]+c[2])/3; const o=c.map(v=>m+(v-m)*1.6); const mx=Math.max(...o); const k=mx>0?Math.min(1.35,235/mx):1; return o.map(v=>v*k); }
+function _tacD(a,b){ return Math.hypot(a[0]-b[0],a[1]-b[1],a[2]-b[2]); }
+function _tacNearT(P,t,tol){ let lo=0,hi=P.length-1; if(hi<0)return null; while(hi-lo>1){ const m=(lo+hi)>>1; if(P[m].t<=t)lo=m; else hi=m; } const q=Math.abs(P[lo].t-t)<=Math.abs(P[hi].t-t)?P[lo]:P[hi]; return Math.abs(q.t-t)<=tol?q:null; }
+// Signature des données de suivi : si tu corriges un joueur (ligne manuelle, recalage, nouveau rectangle) ou
+// ajoutes le ballon, elle change -> le mini-terrain se recalcule tout seul.
+function _tacSig(act){ let s='c'+((aiwin&&aiwin.cands)||[]).length; (act.aiAnnos||[]).forEach(o=>{ if(!o||!o.trackOnly||!o.trk||!o.trk.length)return; const L=o.trk[o.trk.length-1]; s+='|'+(o.ball?'b':'l')+o.trk.length+':'+((o.corr||[]).length)+':'+(L?L.t:0)+':'+(L?(+L.x).toFixed(3):0)+(o.team?':'+o.team:''); }); s+='|p'+((act.teamPins||[]).map(p=>p.k+p.t).join(',')); return s; }
+async function tacAnalyse(act,an,quiet){
+  if(!an._fullWin){ delete an.vin; an._t0c=act.in; an._fullWin=1; }
+  if(an._refDef!==2){ an.showRef=true; an._refDef=2; }   // arbitre AFFICHÉ par défaut (en noir)   // mini-terrain déjà posé : visible sur toute l'action
+  if(_tacBusy.has(an))return; _tacBusy.add(an);
+  try{ await _tacAnalyse(act,an,quiet); }catch(e){ try{console.warn('tactique',e);}catch(_){} try{ if(an.mm)an.mm.sig=_tacSig(act); }catch(_){} } finally{ _tacBusy.delete(an); } }
+async function _tacAnalyse(act,an,quiet){
+  const bar=(m)=>{ if(quiet)return; try{ aiBar(m); }catch(e){} };
+  const T0=act.in, T1=act.out, DT=0.08, sig=_tacSig(act);
+  const inF=f=>f&&isFinite(f[0])&&isFinite(f[1])&&f[0]>-8&&f[0]<113&&f[1]>-8&&f[1]<76;
+  // 1) TES LIGNES (mappage manuel, recalages, corrections ✋) = vérité : on prend leur position CORRIGÉE.
+  let ballAn=null; const lines=[]; (act.aiAnnos||[]).forEach(o=>{ if(!o||!o.trackOnly||!o.trk||o.trk.length<2||o.space==='field')return; if(o.ball){ ballAn=o; return; } lines.push(o); });
+  // Suivi IA pas en mémoire (app relancée) : on GARDE les joueurs déjà placés, on ne recalcule que tes lignes.
+  const candsAvail=((aiwin&&aiwin.cands)||[]).length>0; const oldOthers=(!candsAvail&&an.mm&&an.mm.players)?an.mm.players.filter(p=>!p.line):[];
+  const tracks=[];
+  lines.forEach((o,li)=>{ const pts=[]; for(let t=T0;t<=T1+1e-6;t+=DT){ if(!trkCovers(o.trk,t))continue; let p=null; try{ p=correctedPos(o,t); }catch(e){} if(!p)p=trkInterp({points:o.trk},t); if(p&&isFinite(p.x)&&isFinite(p.y))pts.push({t:+t.toFixed(3),x:p.x,y:p.y,w:p.w||o._w||0.03,h:p.h||o._h||0.08}); } if(pts.length>=2)tracks.push({id:'L'+li,pts:pts,line:true,ann:o}); });
+  // 2) SUIVI DE BASE : chaque piste IA, SAUF les moments où une de tes lignes suit déjà ce joueur (pas de doublon)
+  const lineT=tracks.slice();
+  ((aiwin&&aiwin.cands)||[]).forEach(cd=>{ if(!cd||!cd.points||cd.points.length<3)return;
+    const keep=cd.points.filter(p=>{ if(p.t<T0-0.2||p.t>T1+0.2)return false; const L=lineT.find(L=>{ const q=_tacNearT(L.pts,p.t,0.06); if(!q)return false; const W=Math.max(q.w||0.03,p.w||0.03), H=Math.max(q.h||0.08,p.h||0.08); return Math.abs(q.x-p.x)<W*0.6&&Math.abs(q.y-p.y)<H*0.4; }); if(L){ L.dup=L.dup||{}; L.dup['c'+cd.id]=(L.dup['c'+cd.id]||0)+1; return false; } return true; });
+    if(keep.length>=3)tracks.push({id:'c'+cd.id,pts:keep}); else if(keep.length<cd.points.length)tracks.push({id:'c'+cd.id,pts:cd.points.filter(p=>p.t>=T0-0.2&&p.t<=T1+0.2),colorOnly:true}); });   // entièrement remplacée par ta ligne : sert seulement à connaître l'équipe
+  // 3) TOUS LES RECTANGLES AFFICHÉS : détections image par image (les rectangles blancs). Un joueur détecté mais
+  //    sans piste IA longue est quand même placé ; on relie ses positions d'une image à l'autre (voisin le plus proche sur le terrain).
+  try{ const pf=aiwin&&aiwin._perframe; if(pf&&pf.length&&typeof _perframeBoxesAt==='function'){ const known=tracks.slice(), dtr=[]; let did=0;
+    for(let t=T0;t<=T1+1e-6;t+=DT){ let det=_perframeBoxesAt(t); if(!det.length)continue; try{ if(typeof _nmsBoxes==='function')det=_nmsBoxes(det); }catch(e){}
+      const kb=[]; known.forEach(tr=>{ const q=tr.line?_tacNearT(tr.pts,t,0.06):(typeof _candBoxStrict==='function'?_candBoxStrict({points:tr.pts},t):_tacNearT(tr.pts,t,0.07)); if(q)kb.push(q); });
+      det.forEach(d=>{ if(kb.some(k=>{ const W=Math.max(k.w||0.03,d.w||0.03), H=Math.max(k.h||0.08,d.h||0.08); return Math.abs(k.x-d.x)<W*0.45&&Math.abs(k.y-d.y)<H*0.3; }))return; const f=imgToField(act,d.x,d.y,t); if(!inF(f))return;
+        let best=null,bd=3; dtr.forEach(tr=>{ const L=tr.pts[tr.pts.length-1]; if(t-L.t>0.5||t-L.t<0.01)return; const dd=Math.hypot(tr.lf[0]-f[0],tr.lf[1]-f[1]); if(dd<bd){ bd=dd; best=tr; } });
+        const pt={t:+t.toFixed(3),x:d.x,y:d.y,w:d.w||0.03,h:d.h||0.08}; if(best){ best.pts.push(pt); best.lf=f; } else dtr.push({id:'d'+(did++),pts:[pt],lf:f}); }); }
+    dtr.forEach(tr=>{ if(tr.pts.length>=2){ delete tr.lf; tracks.push(tr); } }); } }catch(e){ try{console.warn('tactique det',e);}catch(_){} }
+  if(!tracks.length&&!oldOthers.length){ bar('⚠ Aucun joueur suivi : valide d\'abord le calibrage pour lancer le suivi des joueurs.'); setTimeout(aiBarHide,4000); an.mm={players:[],ball:null,teams:[],sig:sig}; save(); return; }
+  bar('🗺 Mini-terrain : je place les joueurs sur le terrain…');
+    tracks.forEach(tr=>{ const out=[]; let lastT=-1e9; tr.pts.slice().sort((u,v)=>u.t-v.t).forEach(p=>{ if(p.t-lastT<0.075)return; const f=imgToField(act,p.x,p.y,p.t); if(inF(f)){ out.push([+p.t.toFixed(3),f[0],f[1]]); lastT=p.t; } });
+    tr.f=out.map((q,i)=>{ let sx=0,sy=0,n=0; for(let j=Math.max(0,i-2);j<=Math.min(out.length-1,i+2);j++){ if(Math.abs(out[j][0]-q[0])>0.5)continue; sx+=out[j][1]; sy+=out[j][2]; n++; } return [q[0],+(sx/n).toFixed(2),+(sy/n).toFixed(2)]; }); });
+  const good=tracks.filter(tr=>tr.f.length>=1);   // même un joueur vu sur une seule image est placé
+  // 3) COULEUR DU MAILLOT, lue à intervalles réguliers (toutes les ~0,4 s) -> on sait QUAND une piste change de joueur
+  bar('🎨 Mini-terrain : je reconnais les équipes à la couleur des maillots…');
+  const v=document.createElement('video'); v.muted=true; v.preload='auto'; v.playsInline=true; v.src=vid.src;
+  await new Promise((res)=>{ v.onloadeddata=res; v.onerror=res; setTimeout(res,15000); });
+  // pleine résolution : sur un plan large, un joueur ne fait que quelques pixels
+  const CW=Math.max(960,Math.min(1920,v.videoWidth||1280)), CH=Math.max(2,Math.round(CW*(v.videoHeight||9)/(v.videoWidth||16))); const cv=document.createElement('canvas'); cv.width=CW; cv.height=CH; const cx=cv.getContext('2d',{willReadFrequently:true});
+  const NS=Math.max(8,Math.min(40,Math.round((T1-T0)/0.4))); good.forEach(tr=>tr.cs=[]);
+  for(let k=0;k<NS;k++){ const ts=T0+(T1-T0)*(k+0.5)/NS;
+    try{ await new Promise(r=>{ const f=()=>{ v.removeEventListener('seeked',f); r(); }; v.addEventListener('seeked',f); v.currentTime=Math.max(0,ts); setTimeout(r,2500); }); cx.drawImage(v,0,0,CW,CH); }catch(e){ continue; }
+    const img=cx.getImageData(0,0,CW,CH).data;
+    let gr=[0,0,0],gn=0; for(let y=Math.floor(CH*0.6);y<CH*0.95;y+=6)for(let x=0;x<CW;x+=6){ const i=(y*CW+x)*4; gr[0]+=img[i]; gr[1]+=img[i+1]; gr[2]+=img[i+2]; gn++; } gr=gr.map(q=>q/Math.max(1,gn));
+    good.forEach(tr=>{ const best=_tacNearT(tr.pts,ts,0.07); if(!best)return;
+      // deux joueurs collés : couleur peu fiable à cet instant -> on n'en tient pas compte
+      if(!tr.line&&good.some(o=>{ if(o===tr||o.colorOnly)return false; const q=_tacNearT(o.pts,ts,0.07); return q&&Math.abs(q.x-best.x)<(best.w||0.03)*0.9&&Math.abs(q.y-best.y)<(best.h||0.08)*0.5; }))return;
+      // couleur du MAILLOT : haut du corps, en retirant la PELOUSE mesurée juste à côté du joueur (les bandes de
+      // tonte claires/foncées changent d'un endroit à l'autre ; une seule couleur de pelouse pour toute l'image ne suffit pas)
+      const w=(best.w||0.03), h=(best.h||0.08), X0=Math.round((best.x-w*0.36)*CW), X1=Math.round((best.x+w*0.36)*CW), Y0=Math.round((best.y-h*0.86)*CH), Y1=Math.round((best.y-h*0.45)*CH);
+      const ring=[]; const gx=Math.max(2,Math.round(w*CW*0.7)); for(let y=Math.max(0,Y0);y<=Math.min(CH-1,Math.round(best.y*CH));y+=1){ for(const x of [X0-gx,X0-Math.round(gx*0.6),X1+Math.round(gx*0.6),X1+gx]){ if(x<0||x>=CW)continue; const i=(y*CW+x)*4; ring.push([img[i],img[i+1],img[i+2]]); } }
+      let gl=gr, spr=18; if(ring.length>=6){ gl=[0,1,2].map(k=>{ const a=ring.map(q=>q[k]).sort((p,q)=>p-q); return a[Math.floor(a.length/2)]; }); const ds=ring.map(q=>_tacD(q,gl)).sort((p,q)=>p-q); spr=ds[Math.floor(ds.length*0.75)]||18; }
+      const lim=Math.max(30,spr*2.2);
+      // on garde les pixels les PLUS éloignés de la pelouse (le bord du joueur est mélangé à l'herbe -> teinte verte)
+      const px=[]; for(let y=Math.max(0,Y0);y<=Math.min(CH-1,Y1);y++)for(let x=Math.max(0,X0);x<=Math.min(CW-1,X1);x++){ const i=(y*CW+x)*4, c=[img[i],img[i+1],img[i+2]]; const d=_tacD(c,gl); if(d<lim||_tacD(c,gr)<26)continue; px.push([d,c]); }
+      px.sort((p,q)=>q[0]-p[0]); const keepN=Math.max(4,Math.ceil(px.length*0.5)); let s=[0,0,0],n=0; for(let k=0;k<Math.min(keepN,px.length);k++){ const c=px[k][1]; s[0]+=c[0]; s[1]+=c[1]; s[2]+=c[2]; n++; }
+      if(n>=4)tr.cs.push({t:ts,c:s.map(q=>q/n)}); }); }
+  try{ v.removeAttribute('src'); v.load(); }catch(e){}
+  const chrom=c=>{ const s=Math.max(1,c[0]+c[1]+c[2]); return [c[0]/s*300,c[1]/s*300,c[2]/s*300,s/3*0.55]; };
+  const D4=(a,b)=>Math.hypot(a[0]-b[0],a[1]-b[1],a[2]-b[2],a[3]-b[3]);
+  const medC=list=>[0,1,2].map(k=>{ const a=list.map(q=>q[k]).sort((p,q)=>p-q); return a[Math.floor(a.length/2)]; });
+  // 4) deux équipes : groupes calculés sur la couleur MÉDIANE de chaque piste (k-moyennes, meilleure paire de départ)
+  const idx=good.map((_,i)=>i).filter(i=>good[i].cs.length); const F4={}; idx.forEach(i=>F4[i]=chrom(medC(good[i].cs.map(q=>q.c))));
+  const wgt=i=>Math.min(40,Math.max(1,good[i].f.length));
+  // 4 GROUPES de couleurs (k-moyennes) : les 2 plus gros = les 2 équipes ; les petits = arbitre et gardiens.
+  //    (avant : 2 groupes -> l'arbitre bleu ciel tombait dans l'équipe bleue, le gardien jaune chez les rouges)
+  let best=null; const hueD=(a,b)=>Math.hypot(a[0]-b[0],a[1]-b[1],a[2]-b[2]);
+  if(idx.length>=6){ let seed=12345; const rnd=()=>{ seed=(seed*1103515245+12345)&0x7fffffff; return seed/0x7fffffff; }; let bestK=null;
+    for(let run=0;run<14;run++){ const C=[F4[idx[Math.floor(rnd()*idx.length)]].slice()]; while(C.length<4){ const ds=idx.map(i=>Math.min(...C.map(c=>D4(F4[i],c)))**2*wgt(i)); const tot=ds.reduce((x,y)=>x+y,0)||1; let r=rnd()*tot,k=0; while(k<ds.length-1&&(r-=ds[k])>0)k++; C.push(F4[idx[k]].slice()); }
+      let asg=[]; for(let it=0;it<15;it++){ asg=idx.map(i=>{ let bi=0,bd=1e9; C.forEach((c,ci)=>{ const d=D4(F4[i],c); if(d<bd){bd=d;bi=ci;} }); return bi; }); for(let ci=0;ci<4;ci++){ const S=[0,0,0,0]; let n=0; idx.forEach((i,ii)=>{ if(asg[ii]!==ci)return; const w=wgt(i); for(let q=0;q<4;q++)S[q]+=F4[i][q]*w; n+=w; }); if(n)C[ci]=S.map(q=>q/n); } }
+      let sse=0; const W=[0,0,0,0]; idx.forEach((i,ii)=>{ sse+=D4(F4[i],C[asg[ii]])**2*wgt(i); W[asg[ii]]+=wgt(i); }); if(!bestK||sse<bestK.sse)bestK={C:C,W:W,sse:sse}; }
+    // les 2 équipes = la paire de groupes la plus lourde dont les teintes sont vraiment différentes
+    // (teinte ET luminosité : maillot blanc contre maillot foncé ont presque la même teinte sous l'éclairage du stade)
+    const totW0=bestK.W.reduce((x,y)=>x+y,0); let bp=null; for(let i=0;i<4;i++)for(let j=i+1;j<4;j++){ const d=D4(bestK.C[i],bestK.C[j]); if(d<18||Math.min(bestK.W[i],bestK.W[j])<0.12*totW0)continue; const w=(bestK.W[i]+bestK.W[j])*Math.min(1,d/60); if(!bp||w>bp.w)bp={i,j,w}; }
+    // Un groupe n'est « arbitre / gardien » que s'il est PETIT (quelques pistes). Un groupe plus gros = une équipe
+    // dont le maillot a été coupé en deux (rayures, ombre/soleil) -> on le rattache à l'équipe de teinte la plus proche.
+    if(bp){ const totW=bestK.W.reduce((x,y)=>x+y,0), small=Math.max(2.5*40,0.12*totW); const map=[0,1,2,3].map(ci=>ci===bp.i?'A':(ci===bp.j?'B':(bestK.W[ci]<=small?'O':(D4(bestK.C[ci],bestK.C[bp.i])<=D4(bestK.C[ci],bestK.C[bp.j])?'A':'B'))));
+      best={A:bestK.C[bp.i],B:bestK.C[bp.j],C4:bestK.C,team:[bp.i,bp.j],map:map}; } }
+  const km=(c0,c1)=>{ let A=c0.slice(),B=c1.slice(); for(let it=0;it<10;it++){ const sA=[0,0,0,0],sB=[0,0,0,0]; let nA=0,nB=0; idx.forEach(i=>{ const f=F4[i],w=wgt(i); if(D4(f,A)<=D4(f,B)){ for(let k=0;k<4;k++)sA[k]+=f[k]*w; nA+=w; } else { for(let k=0;k<4;k++)sB[k]+=f[k]*w; nB+=w; } }); if(!nA||!nB)return null; A=sA.map(q=>q/nA); B=sB.map(q=>q/nB); }
+    const ds=idx.map(i=>Math.min(D4(F4[i],A),D4(F4[i],B))*wgt(i)).sort((p,q)=>p-q); const keep=Math.max(2,Math.ceil(ds.length*0.8)); let sse=0; for(let k=0;k<keep;k++)sse+=ds[k]*ds[k]; return {A,B,sse}; };
+  if(!best&&!candsAvail&&an.mm&&an.mm.cent&&an.mm.cent.length===2)best={A:an.mm.cent[0],B:an.mm.cent[1]};
+  else if(!best)for(let x=0;x<idx.length;x++)for(let y=x+1;y<idx.length;y++){ const r=km(F4[idx[x]],F4[idx[y]]); if(r&&(!best||r.sse<best.sse))best=r; }
+  if(!best){ best={A:[100,100,100,80],B:[100,100,100,20]}; }
+  // garder les MÊMES équipes 1/2 qu'au calcul précédent (sinon les couleurs s'inversent après une correction)
+  const prev=an.mm&&an.mm.cent; if(prev&&prev.length===2&&D4(best.A,prev[1])+D4(best.B,prev[0])<D4(best.A,prev[0])+D4(best.B,prev[1])){ const t0=best.A; best.A=best.B; best.B=t0; if(best.team)best.team=[best.team[1],best.team[0]]; if(best.map)best.map=best.map.map(k=>k==='A'?'B':(k==='B'?'A':k)); }
+  const dd={A:[],B:[]}; idx.forEach(i=>{ const dA=D4(F4[i],best.A), dB=D4(F4[i],best.B); dd[dA<=dB?'A':'B'].push(Math.min(dA,dB)); });
+  const med=a=>{ const s=a.slice().sort((p,q)=>p-q); return s.length?s[Math.floor(s.length/2)]:0; }; const thr={A:Math.max(26,med(dd.A)*2.6),B:Math.max(26,med(dd.B)*2.6)};
+  const labOf=c=>{ const f=chrom(c); if(best.C4){ let bi=0,bd=1e9; best.C4.forEach((cc,ci)=>{ const d=D4(f,cc); if(d<bd){bd=d;bi=ci;} }); return best.map[bi]; } const dA=D4(f,best.A), dB=D4(f,best.B), k=dA<=dB?'A':'B'; return Math.min(dA,dB)<=thr[k]?k:'O'; };
+  // 5) UN JOUEUR NE CHANGE PAS D'ÉQUIPE : si la couleur d'une piste IA bascule durablement (2 lectures de suite),
+  //    c'est que le suivi a sauté sur un autre joueur -> on COUPE la piste à cet endroit, chaque morceau garde son équipe.
+  //    Tes lignes corrigées ne sont jamais coupées (c'est toi qui as suivi le joueur).
+  const pieces=[];
+  good.forEach(tr=>{ const seq=tr.cs.map(q=>({t:q.t,k:labOf(q.c)}));
+    if(!seq.length){ pieces.push({tr:tr,f:tr.f,k:null}); return; }
+    const maj=arr=>{ const c={}; arr.forEach(q=>c[q.k]=(c[q.k]||0)+1); return Object.keys(c).sort((a,b)=>c[b]-c[a])[0]; };
+    if(tr.line){ pieces.push({tr:tr,f:tr.f,k:maj(seq)}); return; }
+    const cuts=[]; let cur=seq[0].k;
+    for(let i=1;i<seq.length;i++){ if(seq[i].k!==cur&&seq[i].k!=='O'&&cur!=='O'&&i+1<seq.length&&seq[i+1].k===seq[i].k){ cuts.push((seq[i-1].t+seq[i].t)/2); cur=seq[i].k; } else if(cur==='O'&&seq[i].k!=='O')cur=seq[i].k; }
+    let lo=-1e9; [...cuts,1e9].forEach(ct=>{ const f=tr.f.filter(q=>q[0]>=lo&&q[0]<ct); const ss=seq.filter(q=>q.t>=lo&&q.t<ct); if(f.length>=1)pieces.push({tr:tr,f:f,k:ss.length?maj(ss):null,ss:ss}); lo=ct; }); });
+  // ligne corrigée sans couleur lisible -> elle prend l'équipe du joueur du suivi de base qu'elle remplace
+  pieces.forEach(p=>{ if(p.k)return; const o=pieces.find(z=>z.tr===p.tr&&z.k&&z.k!=='O'); if(o)p.k=o.k; });
+  pieces.forEach(p=>{ if(p.k||!p.tr.line||!p.tr.dup)return; const ids=Object.keys(p.tr.dup).sort((a,b)=>p.tr.dup[b]-p.tr.dup[a]); for(const id of ids){ const q=pieces.find(z=>z.tr.id===id&&z.k&&z.k!=='O'); if(q){ p.k=q.k; break; } } });
+  const _chain=(p0,k)=>{ const end=p=>p.f[p.f.length-1], beg=p=>p.f[0]; let cur=p0, guard=0; while(guard++<40){ const e=end(cur); const nx=pieces.find(q=>!q.pinned&&!q.tr.colorOnly&&!q.tr.line&&q!==cur&&beg(q)[0]>e[0]-0.05&&beg(q)[0]<=e[0]+0.7&&Math.hypot(beg(q)[1]-e[1],beg(q)[2]-e[2])<3); if(!nx)break; nx.k=k; nx.pinned=true; cur=nx; }
+    cur=p0; guard=0; while(guard++<40){ const b=beg(cur); const pv=pieces.find(q=>!q.pinned&&!q.tr.colorOnly&&!q.tr.line&&q!==cur&&end(q)[0]<b[0]+0.05&&end(q)[0]>=b[0]-0.7&&Math.hypot(end(q)[1]-b[1],end(q)[2]-b[2])<3); if(!pv)break; pv.k=k; pv.pinned=true; cur=pv; } };
+  // TES CHOIX (clic droit) : ligne -> son équipe ; autre rectangle -> « épingle » posée à cet instant/endroit
+  pieces.forEach(p=>{ if(p.tr.ann&&p.tr.ann.team){ p.k=p.tr.ann.team; p.pinned=true; } });
+  (act.teamPins||[]).forEach(pn=>{ const f=imgToField(act,pn.x,pn.y,pn.t); if(!f)return; let bp=null,bd=3.5; pieces.forEach(p=>{ if(p.tr.colorOnly)return; const q=_tacAt(p.f,pn.t); if(!q)return; const d=Math.hypot(q[0]-f[0],q[1]-f[1]); if(d<bd){ bd=d; bp=p; } }); if(bp){ bp.k=pn.k; bp.pinned=true; _chain(bp,pn.k); } });
+  const meanX=f=>f.reduce((s,q)=>s+q[1],0)/f.length;
+  const tx={A:[],B:[]}; pieces.forEach(p=>{ if(!p.tr.colorOnly&&(p.k==='A'||p.k==='B'))tx[p.k].push(meanX(p.f)); }); const avg=a=>a.length?a.reduce((s,q)=>s+q,0)/a.length:52.5; const axA=avg(tx.A), axB=avg(tx.B);
+  const players=[]; let nRef=0,nGK=0;
+  pieces.forEach(p=>{ if(p.tr.ann&&!p.tr.ann.team&&p.k&&p.k!=='O')p.tr.ann._autoTeam=p.k; });   // équipe trouvée pour tes lignes -> couleur de leur bande
+  const pSamples=p=>(p.tr.cs||[]).filter(q=>p.f.length&&q.t>=p.f[0][0]-0.3&&q.t<=p.f[p.f.length-1][0]+0.3);
+  const teamOfColor=p=>{ let S=pSamples(p); if(!S.length)S=p.tr.cs||[]; if(!S.length)return 'U'; let dA=0,dB=0; S.forEach(q=>{ const f=chrom(q.c); dA+=D4(f,best.A); dB+=D4(f,best.B); }); return dA<=dB?'A':'B'; };
+  const odist=p=>{ const S=pSamples(p); if(!S.length)return 0; return S.reduce((x,q)=>{ const f=chrom(q.c); return x+Math.min(D4(f,best.A),D4(f,best.B)); },0)/S.length; };
+  const occ={}; const slot=(t)=>Math.round(t/0.08); const zone=(q)=>(q[2]<3||q[2]>65||q[1]<0||q[1]>105)?'side':'in';
+  const fits=(p,kind)=>{ for(const q of p.f){ const key=slot(q[0]); const o=occ[key]||(occ[key]={in:0,side:0,GA:0,GB:0}); if(kind==='R'){ const z=zone(q); if(z==='in'&&o.in>=1)return false; if(z==='side'&&o.side>=2)return false; } else if(o[kind]>=1)return false; } return true; };
+  const take=(p,kind)=>{ for(const q of p.f){ const key=slot(q[0]); const o=occ[key]||(occ[key]={in:0,side:0,GA:0,GB:0}); if(kind==='R')o[zone(q)]++; else o[kind]++; } };
+  pieces.forEach(p=>{ if(p.pinned&&(p.k==='R'||p.k==='GA'||p.k==='GB'))take(p,p.k); });
+  const outl=pieces.filter(p=>!p.tr.colorOnly&&!p.pinned&&p.k==='O').sort((x,y)=>odist(y)-odist(x));
+  outl.forEach(p=>{ const mx=meanX(p.f); let kind; if(mx<17||mx>88){ const left=mx<52.5; kind=((left?axA<axB:axA>axB)?'GA':'GB'); } else kind='R'; if(fits(p,kind)){ take(p,kind); p.k=kind; if(kind==='R')nRef++; else nGK++; } else p.k=teamOfColor(p); });
+  pieces.forEach(p=>{ let k=p.k||'U'; if(p.tr.colorOnly)return; if(k==='O')k=teamOfColor(p); players.push({k:k,f:p.f,line:!!p.tr.line}); });
+  if(oldOthers.length){ const lineF=players.filter(p=>p.line); oldOthers.forEach(op=>{ const f=op.f.filter(q=>!lineF.some(L=>{ const z=_tacAt(L.f,q[0]); return z&&Math.hypot(z[0]-q[1],z[1]-q[2])<2.5; })); if(f.length>=2)players.push({k:op.k,f:f,line:false}); }); }
+  // 6) sens d'affichage : côté caméra en BAS, gauche de l'image à GAUCHE
+  let flipX=false, flipY=false; try{ const tm=(T0+T1)/2; const L=imgToField(act,0.15,0.75,tm), R=imgToField(act,0.85,0.75,tm), N=imgToField(act,0.5,0.95,tm), F=imgToField(act,0.5,0.45,tm); if(L&&R)flipX=L[0]>R[0]; if(N&&F)flipY=N[1]<F[1]; }catch(e){}
+  if(an.mm&&an.mm.userFlip!=null){ flipX=an.mm.flipX; flipY=an.mm.flipY; }
+  // 7) BALLON (ton suivi manuel) : point blanc plus petit
+  let ball=null; if(ballAn){ ball=[]; for(let t=T0;t<=T1+1e-6;t+=0.04){ if(!trkCovers(ballAn.trk,t))continue; const q=trailAt(ballAn.trk,t); if(!q)continue; const f=imgToField(act,q.x,q.y+(q.h||0)/2,t); if(inF(f))ball.push([+t.toFixed(3),+f[0].toFixed(2),+f[1].toFixed(2)]); } if(!ball.length)ball=null; }
+  const colMean=k=>{ if(!candsAvail&&an.mm&&an.mm.teams)return null; const m=[0,0,0]; let n=0; good.forEach(tr=>tr.cs.forEach(q=>{ if(labOf(q.c)===k){ for(let j=0;j<3;j++)m[j]+=q.c[j]; n++; } })); return n?m.map(q=>q/n):null; };
+  const cA=colMean('A'), cB=colMean('B');
+  an.mm={players:players,ball:ball,teams:[cA?_tacHex(_tacVivid(cA)):((an.mm&&an.mm.teams&&an.mm.teams[0])||'#e6564e'),cB?_tacHex(_tacVivid(cB)):((an.mm&&an.mm.teams&&an.mm.teams[1])||'#4fa3e0')],cent:[best.A,best.B],flipX:flipX,flipY:flipY,userFlip:(an.mm&&an.mm.userFlip!=null)?an.mm.userFlip:null,
+    nA:players.filter(p=>p.k==='A').length,nB:players.filter(p=>p.k==='B').length,nU:players.filter(p=>p.k==='U').length,nGK:nGK,nRef:nRef,nLines:lineT.length,sig:sig};
+  // couleurs PAR DÉFAUT : équipe 1 rouge, équipe 2 bleu foncé (tant que tu n'en as pas choisi d'autres)
+  if(!an.colA||!an.colB||an.colAuto!==false){ an.colA=TAC_DEF.A; an.colB=TAC_DEF.B; an.colAuto=true; }
+  act._teamCols={A:an.colA,B:an.colB};
+  save(); try{ if(aiwin&&aiwin.sel===an)aiwinParams(); }catch(e){} try{ aiwinDraw(); }catch(e){}
+  bar('✅ Mini-terrain prêt : '+an.mm.nA+' + '+an.mm.nB+' morceaux de pistes'+(lineT.length?', dont '+lineT.length+' ligne(s) corrigée(s)':'')+(ball?', ballon':'')+'.'); if(!quiet)setTimeout(aiBarHide,3500); }
+function _tacAt(f,t){ if(!f||!f.length)return null; const n=f.length; if(t<f[0][0]-0.16||t>f[n-1][0]+0.16)return null; if(t<=f[0][0])return [f[0][1],f[0][2]]; if(t>=f[n-1][0])return [f[n-1][1],f[n-1][2]];
+  let lo=0,hi=n-1; while(hi-lo>1){ const m=(lo+hi)>>1; if(f[m][0]<=t)lo=m; else hi=m; } const a=f[lo],b=f[hi]; if(b[0]-a[0]>0.8){ if(t-a[0]<=0.16)return [a[1],a[2]]; if(b[0]-t<=0.16)return [b[1],b[2]]; return null; } const u=(t-a[0])/((b[0]-a[0])||1); return [a[1]+(b[1]-a[1])*u,a[2]+(b[2]-a[2])*u]; }
+function _tacJersey(c,x,y,r){ const s=r*1.25; c.beginPath(); c.moveTo(x-s*0.45,y-s*0.85); c.lineTo(x-s*1.05,y-s*0.45); c.lineTo(x-s*0.78,y-s*0.02); c.lineTo(x-s*0.55,y-s*0.2); c.lineTo(x-s*0.55,y+s*0.9); c.lineTo(x+s*0.55,y+s*0.9); c.lineTo(x+s*0.55,y-s*0.2); c.lineTo(x+s*0.78,y-s*0.02); c.lineTo(x+s*1.05,y-s*0.45); c.lineTo(x+s*0.45,y-s*0.85); c.quadraticCurveTo(x,y-s*0.5,x-s*0.45,y-s*0.85); c.closePath(); }
+function drawTactique(c,W,H,an,t,alpha){
+  // corrections / ballon ajoutés depuis -> recalcul automatique en arrière-plan (pas pendant un export)
+  try{ if(typeof aiwin!=='undefined'&&aiwin&&aiwin.open&&!aiwin._rendering&&an.mm&&!_tacBusy.has(an)&&aiwin.action&&(aiwin.action.aiAnnos||[]).indexOf(an)>=0){ const sg=_tacSig(aiwin.action); if(sg!==an.mm.sig&&_tacPend.get(an)!==sg){ _tacPend.set(an,sg); clearTimeout(_tacTimers.get(an)); _tacTimers.set(an,setTimeout(()=>{ _tacPend.delete(an); if(_tacSig(aiwin.action)!==(an.mm&&an.mm.sig))tacAnalyse(aiwin.action,an,true); },900)); } } }catch(e){}
+  const mw=Math.max(0.1,Math.min(0.95,an.mw||0.3)), bw=mw*W, pad=bw*0.045, fw=bw-2*pad, fh=fw*68/105, bh=fh+2*pad;
+  // toujours ENTIER dans l'image (même si on l'agrandit près d'un bord)
+  const X=Math.max(0,Math.min(W-bw,(an.x!=null?an.x:0.34)*W)), Y=Math.max(0,Math.min(H-bh,(an.y!=null?an.y:0.7)*H)); const mm=an.mm||{}; const fx=mm.flipX?(q=>105-q):(q=>q), fy=mm.flipY?(q=>68-q):(q=>q);
+  const P=(x,y)=>[X+pad+fx(x)/105*fw, Y+pad+fy(y)/68*fh];
+  const A0=(an.op==null?1:an.op)*(alpha==null?1:alpha); c.save(); c.globalAlpha=A0;
+  const rr=(x,y,w,h,r)=>{ c.beginPath(); c.moveTo(x+r,y); c.arcTo(x+w,y,x+w,y+h,r); c.arcTo(x+w,y+h,x,y+h,r); c.arcTo(x,y+h,x,y,r); c.arcTo(x,y,x+w,y,r); c.closePath(); };
+  rr(X,Y,bw,bh,bw*0.03); c.fillStyle=an.bg||'rgba(8,22,14,0.78)'; c.fill(); c.lineWidth=Math.max(1,bw*0.004); c.strokeStyle='rgba(255,255,255,.25)'; c.stroke();
+  // lignes du terrain
+  c.strokeStyle='rgba(255,255,255,.55)'; c.lineWidth=Math.max(1,bw*0.0035); const L=(a,b)=>{ const p=P(a[0],a[1]),q=P(b[0],b[1]); c.beginPath(); c.moveTo(p[0],p[1]); c.lineTo(q[0],q[1]); c.stroke(); }; const R4=(x0,y0,x1,y1)=>{ L([x0,y0],[x1,y0]); L([x1,y0],[x1,y1]); L([x1,y1],[x0,y1]); L([x0,y1],[x0,y0]); };
+  R4(0,0,105,68); L([52.5,0],[52.5,68]); R4(0,13.84,16.5,54.16); R4(88.5,13.84,105,54.16); R4(0,24.84,5.5,43.16); R4(99.5,24.84,105,43.16);
+  { const cc=P(52.5,34); c.beginPath(); c.arc(cc[0],cc[1],9.15/105*fw,0,7); c.stroke(); c.fillStyle='rgba(255,255,255,.55)'; c.beginPath(); c.arc(cc[0],cc[1],Math.max(1,bw*0.004),0,7); c.fill(); }
+  // joueurs
+  const r=Math.max(2.2,bw*0.017*(an.ds||1)), colOf=k=>(k==='GA'||k==='GB')?(an.colGK||TAC_DEF.GK):(k==='A'?(an.colA||TAC_DEF.A):(k==='B'?(an.colB||TAC_DEF.B):(k==='U'?'#c9d1d6':(an.colRef||TAC_DEF.R))));
+  c.save(); c.beginPath(); c.rect(X,Y,bw,bh); c.clip();
+  // positions de l'instant : chaque joueur visible a SON point -> jamais hors du cadre, et deux joueurs collés sont légèrement écartés
+  const vis=[]; (mm.players||[]).forEach(pl=>{ if(pl.k==='R'&&!an.showRef)return; const q=_tacAt(pl.f,t); if(!q)return; vis.push({pl:pl,q:[Math.max(-1.5,Math.min(106.5,q[0])),Math.max(-1.5,Math.min(69.5,q[1]))]}); });
+  const minD=(r*2.1)/fw*105; for(let it=0;it<4;it++){ for(let i=0;i<vis.length;i++)for(let j=i+1;j<vis.length;j++){ const A=vis[i].q,B=vis[j].q; let dx=B[0]-A[0],dy=B[1]-A[1],d=Math.hypot(dx,dy); if(d>=minD)continue; if(d<1e-3){ dx=1; dy=0; d=1; } const push=(minD-d)/2; A[0]-=dx/d*push; A[1]-=dy/d*push; B[0]+=dx/d*push; B[1]+=dy/d*push; } }
+  const _qOf=new Map(vis.map(v=>[v.pl,v.q]));
+  (mm.players||[]).forEach(pl=>{ if(pl.k==='R'&&!an.showRef)return; const q=_qOf.get(pl); if(!q)return; const col=colOf(pl.k);
+    if(an.trails!==false){ const tr=pl.f.filter(s=>s[0]<=t&&s[0]>=t-1.6); if(tr.length>1){ c.lineCap='round'; for(let i=1;i<tr.length;i++){ const a=P(tr[i-1][1],tr[i-1][2]),b=P(tr[i][1],tr[i][2]); c.strokeStyle=col; c.globalAlpha=A0*0.5*(i/tr.length); c.lineWidth=r*0.7; c.beginPath(); c.moveTo(a[0],a[1]); c.lineTo(b[0],b[1]); c.stroke(); } c.globalAlpha=A0; } }
+    const p=P(q[0],q[1]); if(an.shape==='maillot')_tacJersey(c,p[0],p[1],r); else { c.beginPath(); c.arc(p[0],p[1],r,0,7); } c.fillStyle=col; c.fill(); c.lineWidth=Math.max(1,r*0.28); c.strokeStyle=(pl.k==='R'||(String(col).toLowerCase()==='#000000'))?'rgba(255,255,255,.85)':'rgba(0,0,0,.65)'; c.stroke(); });
+  if(an.showBall!==false&&mm.ball&&mm.ball.length){ const q=_tacAt(mm.ball,t); if(q){ const p=P(q[0],q[1]); c.beginPath(); c.arc(p[0],p[1],r*0.62*(an.bs||1),0,7); c.fillStyle=an.ballCol||'#ffffff'; c.fill(); c.lineWidth=Math.max(1,r*0.25); c.strokeStyle='#000'; c.stroke(); } }
+  c.restore();
+  if(!mm.players){ c.fillStyle='rgba(255,255,255,.85)'; c.font='700 '+Math.max(10,bw*0.04)+'px Montserrat,sans-serif'; c.textAlign='center'; c.fillText('Analyse en cours…',X+bw/2,Y+bh/2); }
+  // sélection : cadre + poignée d'agrandissement (coin bas droit)
+  if(typeof aiwin!=='undefined'&&aiwin&&aiwin.sel===an&&!aiwin._rendering){ c.globalAlpha=1; c.setLineDash([6,4]); c.strokeStyle='#ffce3a'; c.lineWidth=2; c.strokeRect(X-2,Y-2,bw+4,bh+4); c.setLineDash([]); const hs=Math.max(10,bw*0.05); c.fillStyle='#ffce3a'; c.fillRect(X+bw-hs*0.6,Y+bh-hs*0.6,hs,hs); }
+  c.restore();
+  if(!an._tid)an._tid='t'+Math.random().toString(36).slice(2,9); window._tacRects[an._tid]={x0:X/W,y0:Y/H,x1:(X+bw)/W,y1:(Y+bh)/H}; }
+function tacParamsHTML(a){ const mm=a.mm||{}; let h='';
+  h+='<div class="hint" style="margin:6px 0 8px">'+(mm.players?('Équipe 1 : <b>'+mm.nA+'</b> · Équipe 2 : <b>'+mm.nB+'</b> · gardiens : <b>'+(mm.nGK||0)+'</b>'+(mm.nU?' · non reconnus (gris) : <b>'+mm.nU+'</b>':'')+(mm.nRef?' · arbitre/autres cachés : <b>'+mm.nRef+'</b> (case « Arbitre » pour les voir)':'')+(mm.nLines?'<br>✋ '+mm.nLines+' ligne(s) corrigée(s) prise(s) en compte':'')+'<br>Une correction ou un ballon ajouté met le mini-terrain à jour tout seul.'):'Analyse en cours…')+'<br>🖱 <b>Clic droit</b> sur un joueur (son rectangle) ou sur sa bande « Joueur N » pour choisir son équipe.<br>Glisse le mini-terrain pour le déplacer, tire le <b>carré jaune</b> (coin bas droit) pour l\'agrandir.</div>';
+  h+='<div class="arow"><label>Taille</label><input type="range" id="tacW" min="0.12" max="0.9" step="0.01" value="'+(a.mw||0.3)+'"></div>';
+  h+='<div class="arow" style="flex-direction:column;align-items:stretch;gap:4px"><label>Placer</label><div style="display:grid;grid-template-columns:repeat(5,1fr);gap:4px">'+[['tl','↖'],['tr','↗'],['bc','⬇ bas'],['bl','↙'],['br','↘']].map(o=>'<button type="button" class="btn xs" data-tacpos="'+o[0]+'">'+o[1]+'</button>').join('')+'</div></div>';
+  h+=colBtnHTML('tacCA','Couleur équipe 1',a.colA||TAC_DEF.A,'colA')+colBtnHTML('tacCB','Couleur équipe 2',a.colB||TAC_DEF.B,'colB')+colBtnHTML('tacCG','Couleur gardiens',a.colGK||TAC_DEF.GK,'colGK')+colBtnHTML('tacCR','Couleur arbitre',a.colRef||TAC_DEF.R,'colRef');
+  h+='<div class="arow" style="flex-direction:column;align-items:stretch;gap:4px"><label>Joueurs</label><div style="display:grid;grid-template-columns:1fr 1fr;gap:4px">'+[['rond','● Ronds'],['maillot','👕 Maillots']].map(o=>'<button type="button" class="btn xs" data-tacsh="'+o[0]+'" style="padding:5px'+((a.shape||'rond')===o[0]?';background:#00e08f;color:#06210f;font-weight:800;border-color:#00e08f':'')+'">'+o[1]+'</button>').join('')+'</div></div>';
+  h+='<div class="arow"><label>Taille des joueurs</label><input type="range" id="tacDS" min="0.5" max="2" step="0.05" value="'+(a.ds||1)+'"></div>';
+  h+='<div class="arow"><label>Opacité</label><input type="range" id="tacOp" min="0.3" max="1" step="0.05" value="'+(a.op==null?1:a.op)+'"></div>';
+  h+='<div class="arow"><label>Traînées des déplacements</label><input type="checkbox" id="tacTr" '+(a.trails!==false?'checked':'')+'></div>';
+  h+='<div class="arow"><label>Ballon</label><input type="checkbox" id="tacBall" '+(a.showBall!==false?'checked':'')+'></div>';
+  h+=colBtnHTML('tacBC','Couleur du ballon',a.ballCol||'#ffffff','ballCol')+'<div class="arow"><label>Taille du ballon</label><input type="range" id="tacBS" min="0.5" max="2.5" step="0.05" value="'+(a.bs||1)+'"></div>';
+  if(!mm.ball)h+='<div class="hint" style="margin:-2px 0 6px">Pas de ballon : fais son suivi (Correction IA → ⚽ Le ballon), il apparaîtra tout seul.</div>';
+  h+='<div class="arow"><label>Arbitre</label><input type="checkbox" id="tacRef" '+(a.showRef?'checked':'')+'></div>';
+  h+='<div style="display:flex;gap:6px;margin-top:6px"><button type="button" class="btn sm" id="tacFlip" style="flex:1">⇆ Inverser le sens</button><button type="button" class="btn sm" id="tacSwap" style="flex:1">🔁 Échanger couleurs</button></div>';
+  h+='<button type="button" class="btn sm" id="tacRe" style="width:100%;margin-top:6px">🔄 Recalculer (après un nouveau suivi)</button>';
+  if(typeof _aiAppearHTML==='function')h+=_aiAppearHTML(a);
+  return h; }
+function tacParamsWire(a,pr){ const g=id=>document.getElementById(id), rd=()=>{ save(); try{aiwinDraw();}catch(_){} };
+  const w=g('tacW'); if(w)w.oninput=e=>{ a.mw=+e.target.value; rd(); };
+  const ds=g('tacDS'); if(ds)ds.oninput=e=>{ a.ds=+e.target.value; rd(); };
+  const op=g('tacOp'); if(op)op.oninput=e=>{ a.op=+e.target.value; rd(); };
+  const tr=g('tacTr'); if(tr)tr.onchange=e=>{ a.trails=e.target.checked; rd(); };
+  const bl=g('tacBall'); if(bl)bl.onchange=e=>{ a.showBall=e.target.checked; rd(); };
+  const rf=g('tacRef'); if(rf)rf.onchange=e=>{ a.showRef=e.target.checked; rd(); };
+  const fl=g('tacFlip'); if(fl)fl.onclick=()=>{ if(a.mm){ a.mm.flipX=!a.mm.flipX; a.mm.flipY=!a.mm.flipY; a.mm.userFlip=true; } rd(); };
+  const bs=g('tacBS'); if(bs)bs.oninput=e=>{ a.bs=+e.target.value; rd(); };
+  document.querySelectorAll('[data-tacsh]').forEach(b=>b.onclick=()=>{ a.shape=b.dataset.tacsh; rd(); aiwinParams(); });
+  try{ if(typeof _aiAppearWire==='function')_aiAppearWire(a); }catch(e){}
+  const sw=g('tacSwap'); if(sw)sw.onclick=()=>{ const t0=a.colA; a.colA=a.colB; a.colB=t0; a.colAuto=false; rd(); aiwinParams(); };
+  const re=g('tacRe'); if(re)re.onclick=()=>{ tacAnalyse(aiwin.action,a); };
+  document.querySelectorAll('[data-tacpos]').forEach(b=>b.onclick=()=>{ const r=window._tacRects[a._tid]; const bh=r?(r.y1-r.y0):0.25, mw=a.mw||0.3, m=0.02, p=b.dataset.tacpos;
+    a.x=(p==='tl'||p==='bl')?m:(p==='bc'?(1-mw)/2:1-mw-m); a.y=(p==='tl'||p==='tr')?m:1-bh-m; rd(); });
+  bindColBtns(pr,(prop,v)=>{ a[prop]=v; if(prop==='colA'||prop==='colB')a.colAuto=false; rd(); });
+  const del=g('awDel'); if(del)del.onclick=()=>{ const i=aiwin.action.aiAnnos.indexOf(a); if(i>=0)aiwin.action.aiAnnos.splice(i,1); aiwin.sel=null; save(); aiwinParams(); renderAiTimeline(); try{aiwinDraw();}catch(_){} }; }
+
+/* ===== s76 : ÉQUIPE DE CHAQUE JOUEUR (clic droit) + couleur d'équipe sur les bandes et rectangles ===== */
+function tacTeamCols(act){ const mm=(act&&act.aiAnnos||[]).find(o=>o&&o.type==='tactique'); const A=(mm&&mm.colA)||TAC_DEF.A, B=(mm&&mm.colB)||TAC_DEF.B, G=(mm&&mm.colGK)||TAC_DEF.GK, Rf=(mm&&mm.colRef)||TAC_DEF.R; return {A:A,B:B,GA:G,GB:G,R:Rf}; }
+function tacLineColor(act,o){ if(!o)return null; const k=o.team||o._autoTeam; if(!k)return null; return tacTeamCols(act)[k]||null; }
+function tacInk(hex){ const n=parseInt(String(hex||'#ffffff').slice(1,7),16)||0; const l=0.299*(n>>16&255)+0.587*(n>>8&255)+0.114*(n&255); return l>140?'#062117':'#ffffff'; }
+// équipes trouvées automatiquement pour tes lignes même SANS mini-terrain (la bande prend la couleur du maillot)
+const _tacAuto=new WeakMap();
+function tacAutoTeams(act){ try{ if(!act||!aiwin||!aiwin.open||aiwin._rendering||!((aiwin.cands||[]).length))return; if((act.aiAnnos||[]).some(o=>o&&o.type==='tactique'))return; if(!(act.aiAnnos||[]).some(o=>o&&o.trackOnly&&!o.ball&&o.trk&&o.trk.length>1))return; if(!hasCalib(act))return;
+  const sg=_tacSig(act), st=_tacAuto.get(act)||{}; if(st.sig===sg||st.busy)return; clearTimeout(st.tm); st.tm=setTimeout(async()=>{ st.busy=true; _tacAuto.set(act,st); const tmp={type:'tactique',mm:act._tacTmpMM||null}; try{ await tacAnalyse(act,tmp,true); act._tacTmpMM=tmp.mm?{cent:tmp.mm.cent,teams:tmp.mm.teams,sig:tmp.mm.sig,players:[]}:null; }catch(e){} st.sig=_tacSig(act); st.busy=false; try{ renderAiTimeline(); aiwinDraw(); }catch(e){} },1800); _tacAuto.set(act,st); }catch(e){} }
+function tacRecalcAll(act){ (act.aiAnnos||[]).forEach(o=>{ if(o&&o.type==='tactique')tacAnalyse(act,o,true); }); if(!(act.aiAnnos||[]).some(o=>o&&o.type==='tactique')){ const st=_tacAuto.get(act); if(st)st.sig=null; tacAutoTeams(act); } }
+function tacTeamMenu(cx,cy,title,cur,onPick){ const old=document.getElementById('tacMenu'); if(old)old.remove(); const act=aiwin.action, C=tacTeamCols(act);
+  const m=document.createElement('div'); m.id='tacMenu'; m.style.cssText='position:fixed;z-index:100001;background:#12181c;border:1px solid rgba(255,255,255,.14);border-radius:10px;padding:6px;box-shadow:0 14px 40px #000c;min-width:210px;font:13px Montserrat,sans-serif;color:#e8f2ee';
+  const it=(k,lbl,col)=>'<button type="button" data-k="'+k+'" style="display:flex;align-items:center;gap:8px;width:100%;text-align:left;background:'+(cur===k?'rgba(0,224,143,.18)':'none')+';border:0;color:#e8f2ee;padding:7px 8px;border-radius:7px;cursor:pointer;font:inherit">'+(col?'<span style="width:14px;height:14px;border-radius:4px;background:'+col+';box-shadow:0 0 0 1px rgba(0,0,0,.6);flex:none"></span>':'<span style="width:14px;flex:none;text-align:center">↺</span>')+lbl+(cur===k?' ✓':'')+'</button>';
+  m.innerHTML='<div style="font-weight:800;font-size:11.5px;color:#9fb5ac;padding:4px 8px 6px">'+title+'</div>'+it('A','Équipe 1',C.A)+it('B','Équipe 2',C.B)+it('GA','Gardien équipe 1',C.GA)+it('GB','Gardien équipe 2',C.GB)+it('R','Arbitre',C.R)+it('','Automatique (couleur du maillot)',null);
+  document.body.appendChild(m); m.style.left=Math.max(6,Math.min(window.innerWidth-m.offsetWidth-6,cx))+'px'; m.style.top=Math.max(6,Math.min(window.innerHeight-m.offsetHeight-6,cy))+'px';
+  m.querySelectorAll('[data-k]').forEach(b=>b.onclick=e=>{ e.stopPropagation(); m.remove(); onPick(b.dataset.k); });
+  setTimeout(()=>{ const out=e=>{ if(!m.contains(e.target)){ m.remove(); document.removeEventListener('mousedown',out,true); } }; document.addEventListener('mousedown',out,true); },0); }
+function _tacPickLine(o){ const act=aiwin.action; tacTeamMenu(window._tacCtxX,window._tacCtxY,'Équipe de ce joueur',o.team||'',k=>{ if(k)o.team=k; else delete o.team; save(); tacRecalcAll(act); try{ renderAiTimeline(); aiwinDraw(); }catch(e){} aiBar(k?'✅ Équipe du joueur enregistrée.':'↺ Équipe : automatique.'); setTimeout(aiBarHide,1600); }); }
+function tacCtxMenu(ev){ try{ if(!aiwin||!aiwin.open||aiwin._board)return; const act=aiwin.action; window._tacCtxX=ev.clientX; window._tacCtxY=ev.clientY;
+    const seg=ev.target&&ev.target.closest&&ev.target.closest('#aiwTL .seg[data-i]'); if(seg){ const o=act.aiAnnos[+seg.dataset.i]; if(o&&o.trk&&o.type!=='trace'&&o.space!=='field'&&!o.ball){ ev.preventDefault(); _tacPickLine(o); } return; }
+    if(!ev.target||ev.target.id!=='aiwcv')return; const cv=ev.target, R=aiwin._rect; if(!R)return; const br=cv.getBoundingClientRect(); const nx=(((ev.clientX-br.left)*cv.width/br.width)-R.ox)/R.dw, ny=(((ev.clientY-br.top)*cv.height/br.height)-R.oy)/R.dh, t=vid.currentTime;
+    const inside=b=>{ const w=b.w||0.04,h=b.h||0.1; return nx>=b.x-w*0.6&&nx<=b.x+w*0.6&&ny>=b.y-h*1.05&&ny<=b.y+h*0.1; };
+    let line=null; try{ fixHandles(act,t).forEach(h=>{ if(!line&&h.slot<0&&!h.an.ball&&inside(h))line=h.an; }); }catch(e){}
+    let box=null; if(!line){ try{ const bs=_shownPlayerBoxes(t); let bd=1e9; bs.forEach(b=>{ if(!inside(b))return; const d=Math.hypot(b.x-nx,(b.y-(b.h||0.1)/2)-ny); if(d<bd){ bd=d; box=b; } }); }catch(e){} if(box&&box._an&&!box._an.ball)line=box._an; }
+    if(!line&&!box)return; ev.preventDefault();
+    if(line){ _tacPickLine(line); return; }
+    const pins=act.teamPins=act.teamPins||[]; const near=pins.find(p=>Math.abs(p.t-t)<0.6&&Math.hypot(p.x-box.x,p.y-box.y)<0.04);
+    tacTeamMenu(ev.clientX,ev.clientY,'Équipe de ce joueur (mini-terrain)',near?near.k:'',k=>{ act.teamPins=pins.filter(p=>p!==near); if(k)act.teamPins.push({t:+t.toFixed(3),x:+box.x.toFixed(4),y:+box.y.toFixed(4),k:k}); save(); tacRecalcAll(act); try{ aiwinDraw(); }catch(e){} aiBar(k?'✅ Équipe enregistrée pour ce joueur.':'↺ Équipe : automatique.'); setTimeout(aiBarHide,1600); });
+  }catch(e){ try{console.warn('tacCtx',e);}catch(_){} } }
+if(!window._tacCtxBound){ window._tacCtxBound=1; document.addEventListener('contextmenu',tacCtxMenu,true); }
+/* ===== s75 : TRACE « LIGNE NETTE » (façon LiveTag) + LISSAGE des pistes ===== */
+// Les pieds d'un joueur détecté « tremblent » d'une image à l'autre -> la trace zigzaguait. On lisse la piste par
+// une régression locale (fenêtre gaussienne) : courbe propre, SANS retard du bout de la trace sur le joueur.
+function _trSig(an,K){ if(an.smooth!=null)return +an.smooth; const hs=K.map(p=>p.h||0.08).sort((a,b)=>a-b); const mh=hs[Math.floor(hs.length/2)]; return mh<0.035?0.05:0.22; }   // ballon : presque pas de lissage (garde le coup de pied net)
+function _trSmooth(K,sig){ if(!(sig>0.01)||K.length<3)return K; const t0=K[0].t,t1=K[K.length-1].t; if(t1-t0<0.05)return K;
+  const n=Math.min(1400,Math.max(2,Math.ceil((t1-t0)*60))), dt=(t1-t0)/n, S=[]; for(let i=0;i<=n;i++)S.push(trailAt(K,t0+dt*i));
+  const sd=Math.max(0.6,sig/dt), R=Math.ceil(sd*2.5), out=new Array(S.length);
+  for(let i=0;i<S.length;i++){ let sw=0,st=0,stt=0,sx=0,sy=0,stx=0,sty=0; const a=Math.max(0,i-R), b=Math.min(S.length-1,i+R);
+    for(let j=a;j<=b;j++){ const d=j-i, w=Math.exp(-0.5*d*d/(sd*sd)), q=S[j]; sw+=w; st+=w*d; stt+=w*d*d; sx+=w*q.x; sy+=w*q.y; stx+=w*d*q.x; sty+=w*d*q.y; }
+    const den=sw*stt-st*st; let x,y; if(Math.abs(den)>1e-9){ x=(sx*stt-st*stx)/den; y=(sy*stt-st*sty)/den; } else { x=sx/sw; y=sy/sw; }
+    out[i]={t:S[i].t,x:x,y:y,w:S[i].w,h:S[i].h}; }
+  return out; }
+// Rendu net : ruban de couleur pleine + bordure (couleur et épaisseur réglables), queue effilée, bout arrondi.
+function drawNetTrail(c,W,H,an,ps,alpha){
+  const lw=Math.max(3,W/170)*(an.w||1), col=an.color||'#FFFFFF', oc=an.outlineColor||'#000000', olw=(an.outlineW!=null?an.outlineW:0.3), bw=olw>0?Math.max(1,lw*olw*0.7):0;
+  const Q=[]; ps.forEach(p=>{ const x=p.x*W,y=p.y*H, l=Q[Q.length-1]; if(!l||Math.hypot(x-l[0],y-l[1])>=0.7)Q.push([x,y]); }); if(Q.length<2)return;
+  const ds=(typeof dashOf==='function')?dashOf(an,lw):null, dashed=!!(ds&&ds.arr&&ds.arr.length);
+  c.save(); c.globalAlpha=(an.op==null?1:an.op)*(alpha==null?1:alpha); c.lineJoin='round';
+  const e=Q[Q.length-1];
+  if(dashed){ const build=()=>{ c.beginPath(); Q.forEach((p,i)=>i?c.lineTo(p[0],p[1]):c.moveTo(p[0],p[1])); }; c.lineCap=ds.cap||'round';
+    if(bw>0){ c.setLineDash(ds.arr); c.lineWidth=lw+2*bw; c.strokeStyle=oc; build(); c.stroke(); } c.setLineDash(ds.arr); c.lineWidth=lw; c.strokeStyle=col; if(an.glow){ c.shadowColor=col; c.shadowBlur=lw*1.2; } build(); c.stroke(); c.setLineDash([]); }
+  else { let L=0; const acc=[0]; for(let i=1;i<Q.length;i++){ L+=Math.hypot(Q[i][0]-Q[i-1][0],Q[i][1]-Q[i-1][1]); acc.push(L); }
+    const tapL=Math.min(L*0.35, lw*9);
+    const rib=half=>{ const Lf=[],Rt=[]; let nxE=0,nyE=1; for(let i=0;i<Q.length;i++){ const a=Q[Math.max(0,i-1)],b=Q[Math.min(Q.length-1,i+1)]; const dx=b[0]-a[0],dy=b[1]-a[1],m=Math.hypot(dx,dy)||1,nx=-dy/m,ny=dx/m; const tp=(an.taper===false||tapL<=0)?1:Math.min(1,0.12+0.88*acc[i]/tapL); const w=half*tp; Lf.push([Q[i][0]+nx*w,Q[i][1]+ny*w]); Rt.push([Q[i][0]-nx*w,Q[i][1]-ny*w]); if(i===Q.length-1){ nxE=nx; nyE=ny; } }
+      c.beginPath(); c.moveTo(Lf[0][0],Lf[0][1]); for(let i=1;i<Lf.length;i++)c.lineTo(Lf[i][0],Lf[i][1]); const aL=Math.atan2(nyE,nxE); c.arc(e[0],e[1],half,aL,aL-Math.PI,true); for(let i=Rt.length-1;i>=0;i--)c.lineTo(Rt[i][0],Rt[i][1]); c.closePath(); };
+    if(bw>0){ rib(lw/2+bw); c.fillStyle=oc; c.fill(); }
+    if(an.glow){ c.save(); c.shadowColor=col; c.shadowBlur=lw*1.3; rib(lw/2); c.fillStyle=col; c.fill(); c.restore(); }
+    rib(lw/2); c.fillStyle=col; c.fill(); }
+  if(an.glow){ const g=c.createRadialGradient(e[0],e[1],0,e[0],e[1],lw*2.4); g.addColorStop(0,'rgba(255,255,255,.85)'); g.addColorStop(0.35,_trA(col,.45)); g.addColorStop(1,_trA(col,0)); c.globalCompositeOperation='lighter'; c.fillStyle=g; c.beginPath(); c.arc(e[0],e[1],lw*2.4,0,7); c.fill(); }
+  c.restore(); }
 function followShape(c,W,H,an,t,act){ if(an.trackOnly)return;
   { let _act2=null; try{ _act2=act||((typeof aiwin!=='undefined'&&aiwin)?aiwin.action:null); }catch(e){} const _vw=!!(_act2&&!_act2._board);
     if(['arrow','arrowc','arrow3d','darrow','dribble','run'].includes(an.type)){ try{ window._arrowSeg=_vw?_arrowRevealSeg(an,t,_act2):_arrowRevealSeg(an,t); }catch(e){} window._drawAlpha=1; }
     else { try{ if(_vw){ window._drawAlpha=_diffAlpha(an,_annoPhV(_act2,t),null,null,_act2); } else { const _ha=_holdElapsed(_act2); const _pv=(_ha==null && _act2 && typeof tagPhV==='function')?tagPhV(_act2,t):t; window._drawAlpha=_diffAlpha(an,_pv,_ha?_ha.el:null,_ha?_ha.dur:null); } }catch(e){ window._drawAlpha=1; } } }
-  if(an.type==='trace'){ const _taA=(window._drawAlpha!=null?window._drawAlpha:1); window._drawAlpha=null; if(_taA<=0.001)return; const dur=an.dur||3; const _src=(an.trk&&an.trk.length)?an.trk:((an.follow&&an.follow[0]&&an.follow[0].pts)||[]); const _t0=(an._t0c!=null?an._t0c:(an.tin!=null?an.tin:-1e9)); let ps=_src.filter(p=>p.t<=t+0.001&&p.t>=Math.max(t-dur,_t0));
+  if(an.type==='tactique'){ const _tA=(window._drawAlpha!=null?window._drawAlpha:1); window._drawAlpha=null; if(_tA>0.001){ try{ drawTactique(c,W,H,an,t,_tA); }catch(e){ try{console.warn('tactique',e);}catch(_){} } } return; }
+  if(an.type==='trace'){ const _taA=(window._drawAlpha!=null?window._drawAlpha:1); window._drawAlpha=null; if(_taA<=0.001)return; const dur=an.dur||3; const _src=(an.trk&&an.trk.length)?an.trk:((an.follow&&an.follow[0]&&an.follow[0].pts)||[]); const _t0=(an._t0c!=null?an._t0c:(an.tin!=null?an.tin:-1e9)); let ps=_src.filter(p=>p.t>=_t0-0.001).slice().sort((u,v)=>u.t-v.t);   // s74 : TOUS les points -> courbe lissée
     // ANCRAGE TERRAIN : chaque point a été capté à p.t (position image de l'époque). On le convertit en
     // coordonnées TERRAIN puis on le reprojette avec le calibrage de l'instant courant -> la trace reste
     // collée au sol même quand la caméra bouge/zoome (comme LiveTag). Sans calibrage : rendu image d'origine.
-    try{ const _act=act||(typeof aiwin!=='undefined'&&aiwin?aiwin.action:null); if(_act&&typeof Hf2iAt==='function'){ const Hc=Hf2iAt(_act,t); if(Hc){ ps=ps.map(p=>{ if(p._fx==null){ const f=imgToField(_act,p.x,p.y,p.t); if(f){ p._fx=f[0]; p._fy=f[1]; } else { p._fx=NaN; p._fy=NaN; } } if(p._fx===p._fx){ const ip=applyH(Hc,p._fx,p._fy); return {x:ip[0],y:ip[1],t:p.t}; } return p; }); } } }catch(e){}
-    if(ps.length>1){ const lw=Math.max(2.5,W/300)*(an.w||1), col=(an.color||'#9be33a'), uc=(an.outlineColor||an.underColor||'#000000'); const dInfo=(typeof dashOf==='function')?dashOf(an,lw):null; const dash=dInfo?dInfo.arr:((an.dash||an.dashStyle==='tirets')?[lw*2.2,lw*1.7]:null); const dcap=dInfo?dInfo.cap:'round'; const olw=(an.outlineW!=null?an.outlineW:0.3); const build=()=>{ c.beginPath(); ps.forEach((p,i)=>{ const x=p.x*W,y=p.y*H; i===0?c.moveTo(x,y):c.lineTo(x,y); }); }; c.save(); c.globalAlpha=(an.op==null?1:an.op)*_taA; c.lineCap=dcap||'round'; c.lineJoin='round';
-    if(olw>0){ c.save(); if(dash)c.setLineDash(dash); c.shadowColor='rgba(0,0,0,.55)'; c.shadowBlur=lw*1.4; c.lineWidth=lw+Math.max(2,lw*0.7); c.strokeStyle=uc; build(); c.stroke(); c.restore(); }
-    c.save(); if(dash)c.setLineDash(dash); c.shadowColor=col; c.shadowBlur=lw*1.1; c.lineWidth=lw; c.strokeStyle=col; build(); c.stroke(); c.restore();
-    c.restore(); } return; }
+    let _calUsed=false; try{ const _act=act||(typeof aiwin!=='undefined'&&aiwin?aiwin.action:null); if(_act&&typeof Hf2iAt==='function'){ const Hc=Hf2iAt(_act,t); if(Hc){ _calUsed=true; ps=ps.map(p=>{ if(p._fx==null){ const f=imgToField(_act,p.x,p.y,p.t); if(f){ p._fx=f[0]; p._fy=f[1]; } else { p._fx=NaN; p._fy=NaN; } } if(p._fx===p._fx){ const ip=applyH(Hc,p._fx,p._fy); return {x:ip[0],y:ip[1],t:p.t,w:p.w,h:p.h}; } return p; }); } } }catch(e){}
+    if(ps.length<2)return;
+    // SANS calibrage : on mesure le mouvement de la caméra dans la vidéo et on décale les anciens points d'autant
+    // -> le départ de la traînée reste collé au pied du tireur même si la caméra suit le ballon.
+    if(!_calUsed&&an.camComp!==false){ try{ const cm=trailCam(an,ps); if(cm){ const cn=camAt(cm,t); ps=ps.map(p=>{ const cp=camAt(cm,p.t); return {x:p.x+cn[0]-cp[0],y:p.y+cn[1]-cp[1],t:p.t,w:p.w,h:p.h}; }); } }catch(e){} }
+    // LISSAGE (fenêtre de 12 s autour de l'instant : rapide même sur une longue action)
+    { const lo=t-14, hi=t+14; ps=ps.filter(p=>p.t>=lo&&p.t<=hi); if(ps.length<2)return; try{ ps=_trSmooth(ps,_trSig(an,ps)); }catch(e){} }
+    if(an.tstyle&&an.tstyle!=='classique'){ try{ drawBallTrail(c,W,H,an,t,ps,_taA); }catch(e){ try{console.warn('trail',e);}catch(_){} } return; }
+    // Classique : même rendu qu'avant, mais le bout de la trace suit le ballon EN CONTINU (plus de saut d'un point à l'autre)
+    // LIGNE NETTE (façon LiveTag) : durée de trace, contour net, queue effilée, effet brillant en option
+    ps=trailSamples(ps,Math.max(t-dur,ps[0].t),Math.min(t,ps[ps.length-1].t),1/120);
+    if(ps.length>1){ try{ drawNetTrail(c,W,H,an,ps,_taA); }catch(e){ try{console.warn('trace',e);}catch(_){} } } return; }
   // FENÊTRE D'AFFICHAGE avant/après la piste : si le dessin suivi a une fenêtre (vin/vout) qui déborde de sa
   // piste, on l'affiche quand même en le CALANT sur sa 1re (ou dernière) position connue — faute de suivi
   // en arrière, il apparaît dès le début de ta fenêtre, figé sur la position la plus proche.
@@ -7511,7 +7922,7 @@ function visionEndAt(an,t){ if(typeof aiwin!=='undefined'&&aiwin&&aiwin._visDrag
   if(an.follow&&an.follow[0]){ const fk=an.follow[0]; const box=fk&&fk.pts?trkInterp({points:fk.pts},t):(fk&&fk.xy?{x:fk.xy[0],y:fk.xy[1]}:null); if(box){ const eyeY=box.y-(box.h!=null?box.h:0.13)*0.92; return {x:an.x2+(box.x-an.x1),y:an.y2+(eyeY-an.y1)}; } }
   if(an.trk&&an.trk.length){ const p=correctedPos(an,t), p0=correctedPos(an,an.t0!=null?an.t0:an.trk[0].t); if(p&&p0)return {x:an.x2+(p.x-p0.x),y:an.y2+(p.y-p0.y)}; }
   return {x:an.x2,y:an.y2}; }
-function annoAnchor(an,t){ if(typeof ANALYSE_TYPES!=='undefined'&&ANALYSE_TYPES.includes(an.type)){ if(an.type==='rule'&&an.pts&&an.pts.length>=2)return {x:(an.pts[0][0]+an.pts[1][0])/2,y:(an.pts[0][1]+an.pts[1][1])/2}; if(an.type==='chrono')return {x:(an.x!=null?an.x:0.5),y:(an.y!=null?an.y:0.12)}; return analysePos(an,t); }
+function annoAnchor(an,t){ if(an&&an.type==='tactique')return null; if(typeof ANALYSE_TYPES!=='undefined'&&ANALYSE_TYPES.includes(an.type)){ if(an.type==='rule'&&an.pts&&an.pts.length>=2)return {x:(an.pts[0][0]+an.pts[1][0])/2,y:(an.pts[0][1]+an.pts[1][1])/2}; if(an.type==='chrono')return {x:(an.x!=null?an.x:0.5),y:(an.y!=null?an.y:0.12)}; return analysePos(an,t); }
   if(an.space==='field'&&an.fp){ const H=aiwin.action?Hf2iAt(aiwin.action,t):null; if(!H)return null; const fc=an.fp.length>1?[(an.fp[0][0]+an.fp[1][0])/2,(an.fp[0][1]+an.fp[1][1])/2]:an.fp[0]; const ip=applyH(H,fc[0],fc[1]); return {x:ip[0],y:ip[1]}; }
   if(an.follow&&an.follow.length){ const ps=an.follow.map(fk=> fk&&fk.pts?trkInterp({points:fk.pts},t):(fk&&fk.xy?{x:fk.xy[0],y:fk.xy[1]}:null)).filter(Boolean); if(ps.length){ const mx=ps.reduce((s,p)=>s+p.x,0)/ps.length, my=ps.reduce((s,p)=>s+p.y,0)/ps.length; return {x:mx,y:my}; } }
   let a=an; if(an.trk&&an.trk.length){ const p=correctedPos(an,t),p0=correctedPos(an,an.t0!=null?an.t0:an.trk[0].t); if(p&&p0)a=shiftAnno(an,p.x-p0.x,p.y-p0.y); } if(a.x!=null)return {x:a.x,y:a.y}; if(a.x1!=null)return {x:(a.x1+(a.x2!=null?a.x2:a.x1))/2,y:(a.y1+(a.y2!=null?a.y2:a.y1))/2}; if(a.pts&&a.pts[0])return {x:a.pts[0][0],y:a.pts[0][1]}; return null; }
@@ -7877,7 +8288,7 @@ function finishManualMap(){ const an=aiwin._manAnno; if(!an||!an.trk||an.trk.len
 }
 // Liste des JOUEURS mappés (lignes numérotées .trk trackOnly + ancres follow) avec leur numéro stable _pnum.
 function collectPlayers(a,exclude){ const out=[]; (a.aiAnnos||[]).forEach(o=>{ if(o===exclude)return;
-    if(o.trk&&o.type!=='trace'&&o.space!=='field'){ const pn=pnumOf(a,o,-1); out.push({pnum:pn,pts:o.trk}); }
+    if(o.trk&&o.type!=='trace'&&o.space!=='field'){ const pn=pnumOf(a,o,-1); out.push({pnum:pn,pts:o.trk,ball:!!o.ball}); }
     if(o.follow)o.follow.forEach((fk,si)=>{ if(fk&&!fk._ref&&fk.pts){ const pn=pnumOf(a,o,si); out.push({pnum:pn,pts:fk.pts}); } }); });
   // Rectangles blancs du Suivi (a.tracks) = joueurs suivis directement sélectionnables dans « Suivi joueur n° ».
   (a.tracks||[]).forEach((tr,i)=>{ if(tr&&tr.points&&tr.points.length){ const pn=(tr.num!=null?tr.num:(i+1)); if(!out.some(o=>o.pnum===pn))out.push({pnum:pn,pts:tr.points}); } });
@@ -7896,16 +8307,21 @@ function attachDrawingToPlayers(an,pnums){ const a=aiwin.action; const arr=[];
   save(); }
 function pjFollowList(a){ return (a&&a._followPnums)?a._followPnums:(a&&a._followPnum!=null?[a._followPnum]:[]); }
 // Contrôle « Suivi joueur n° » — présent sur TOUS les paramètres de dessin.
-function pjCtrlHTML(a){ if(!a||a.space==='field'||a.type==='trace')return '';
-  const pls=collectPlayers(aiwin.action,a); const cur=pjFollowList(a); const multi=['line','mur','poly'].includes(a.type);
+function pjCtrlHTML(a){ if(!a||a.space==='field')return '';
+  const pls=collectPlayers(aiwin.action,a); let cur=pjFollowList(a);
+  // dessin accroché d'un clic (sans numéro mémorisé) : on retrouve la ligne d'après ses points
+  if(!cur.length&&a.follow&&a.follow[0]&&a.follow[0].pts&&a.follow[0].pts.length){ const f0=a.follow[0].pts[0]; const m=pls.find(p=>p.pts&&p.pts.length&&Math.abs(p.pts[0].t-f0.t)<0.002&&Math.abs(p.pts[0].x-f0.x)<1e-4); if(m)cur=[m.pnum]; }
+  const _bl=pls.find(p=>p.ball); const _onBall=!!(_bl&&cur.indexOf(_bl.pnum)>=0); const multi=['line','mur','poly'].includes(a.type);
   let h='<div style="border-top:1px solid var(--line);padding-top:8px;margin-top:8px"><label style="font-size:11px;font-weight:700;opacity:.85">Suivi joueur n° :</label>';
+  if(_bl&&!multi) h+='<button type="button" class="btn sm" id="awPJball" style="width:100%;margin:6px 0 4px;'+(_onBall?'background:#00e08f;color:#06210f;font-weight:800;border-color:#00e08f':'')+'">'+(_onBall?'⚽ Suit le ballon ✓':'⚽ Suivre le ballon')+'</button>';
   if(!pls.length){ h+='<div class="hint" style="margin:4px 0 2px;color:#ffb03c">Aucun joueur mappé — crée-en un dans « Correction IA → Faire un mappage manuel ».</div></div>'; return h; }
   if(multi){ h+='<div class="hint" style="margin:2px 0 4px">Coche les joueurs à faire suivre par ce dessin (2 pour une ligne/mur, plusieurs pour un polygone).</div><div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:2px">';
-    h+=pls.map(p=>'<label style="display:inline-flex;align-items:center;gap:4px;background:#16241d;border:1px solid var(--line);border-radius:8px;padding:4px 8px;cursor:pointer"><input type="checkbox" class="awPJc" data-pn="'+p.pnum+'" '+(cur.indexOf(p.pnum)>=0?'checked':'')+'> '+p.pnum+'</label>').join('');
+    h+=pls.map(p=>'<label style="display:inline-flex;align-items:center;gap:4px;background:#16241d;border:1px solid var(--line);border-radius:8px;padding:4px 8px;cursor:pointer"><input type="checkbox" class="awPJc" data-pn="'+p.pnum+'" '+(cur.indexOf(p.pnum)>=0?'checked':'')+'> '+(p.ball?'⚽ Ballon':p.pnum)+'</label>').join('');
     h+='</div>'; }
-  else { h+='<select id="awPJsel" style="width:100%;margin-top:4px"><option value="">— aucun —</option>'+pls.map(p=>'<option value="'+p.pnum+'"'+(cur[0]===p.pnum?' selected':'')+'>Joueur '+p.pnum+'</option>').join('')+'</select>'; }
+  else { h+='<select id="awPJsel" style="width:100%;margin-top:4px"><option value="">— aucun —</option>'+pls.map(p=>'<option value="'+p.pnum+'"'+(cur[0]===p.pnum?' selected':'')+'>'+(p.ball?'⚽ Ballon':'Joueur '+p.pnum)+'</option>').join('')+'</select>'; }
   h+='</div>'; return h; }
 function pjWire(a){
+  { const bb=document.getElementById('awPJball'); if(bb)bb.onclick=()=>{ const bl=collectPlayers(aiwin.action,a).find(p=>p.ball); if(!bl)return; attachDrawingToPlayers(a,[bl.pnum]); if(a.type==='trace'&&(!a.tstyle||a.tstyle==='classique')){ a.tstyle='comete'; a.color=TRAIL_DEFCOL.comete; } save(); aiwinParams(); renderAiTimeline(); try{aiwinDraw();}catch(_){} aiBar('⚽ Dessin accroché au ballon.'); setTimeout(aiBarHide,1600); }; }
   const sel=document.getElementById('awPJsel'); if(sel)sel.onchange=e=>{ attachDrawingToPlayers(a, e.target.value===''?[]:[+e.target.value]); aiwinParams(); renderAiTimeline(); };
   const cbs=document.querySelectorAll('.awPJc'); cbs.forEach(cb=>cb.onchange=()=>{ const pns=[]; document.querySelectorAll('.awPJc').forEach(c=>{ if(c.checked)pns.push(+c.dataset.pn); }); attachDrawingToPlayers(a,pns); aiwinParams(); renderAiTimeline(); }); }
 // (collectPlayers attend l'ACTION en 1er argument — pjCtrlHTML/pjWire passent bien aiwin.action.)
@@ -9546,7 +9962,7 @@ function openAiWin(a,cands){ aiwinCss(); aiBarHide(); ['aipanel','trkbar','aibar
   const ic={}; AIWIN_TOOLS.forEach(t=>ic[t[0]]=t[1]);
   const groups = aiwin._board
     ? [['',['select']],['Flèches',['arrow','arrow3d','darrow','dribble']],['Communs',['line','poly','proj','spot','vision','text']],['Analyse joueur',['jersey','ptext','offside']],['Équipes',['teamA','teamB']],['Zone terrain',['zonef','circlef','shade']],['Matériel',['ball','cone','disc','plot','minigoal']],['Image',['image']]]
-    : [['',['select','correct']],['Flèches',['arrow','arrowc','arrow3d','darrow','dribble']],['Commun',['line','mur','poly','proj','spot','trace','vision','ghost','zoom','text']],['Analyse joueurs',['num','ptext','speed','offside','rule','chrono']],['Zones terrain',['zonef','circlef','shade']]];
+    : [['',['select','correct']],['Flèches',['arrow','arrowc','arrow3d','darrow','dribble']],['Commun',['line','mur','poly','proj','spot','trace','vision','ghost','zoom','text']],['Analyse joueurs',['num','ptext','speed','offside','rule','chrono','tactique']],['Zones terrain',['zonef','circlef','shade']]];
   if(aiwin._board){
     // Mode Tableau tactique : on masque calibrage / arrêt sur image / joueur / Valider (inutiles ici) + les onglets calibrage.
     ['aiwCal','aiwFreezeTop','aiwSpace','aiwValid','aiwTab_fix','aiwTab_map'].forEach(id=>{const e=document.getElementById(id); if(e)e.style.display='none';});
@@ -9821,7 +10237,7 @@ function aiwinDraw(){ const cvt=document.getElementById('aiwcv'); if(!cvt)return
       boxes.forEach(b=>{ const bw=(b.w||0.05)*dw,bh=(b.h||0.13)*dh,x=ox+b.x*dw,y=oy+b.y*dh;
         const green=(b===snap)||(hov&&b===hov)||isPend(b);
         c.save(); if(green){ c.lineWidth=3;c.strokeStyle='#00e08f';c.shadowColor='rgba(0,224,143,.7)';c.shadowBlur=10;c.strokeRect(x-bw/2,y-bh,bw,bh);c.shadowBlur=0;c.globalAlpha=.22;c.fillStyle='#00e08f';c.fillRect(x-bw/2,y-bh,bw,bh);}
-        else if(b._mine){ c.lineWidth=2.2;c.strokeStyle='#ffce3a';c.shadowColor='rgba(0,0,0,.6)';c.shadowBlur=3;c.strokeRect(x-bw/2,y-bh,bw,bh);c.shadowBlur=0;c.globalAlpha=.14;c.fillStyle='#ffce3a';c.fillRect(x-bw/2,y-bh,bw,bh);} /* TES rectangles de correction : en JAUNE, distincts de l'auto (blanc) */
+        else if(b._mine){ const _tc=(b._an&&tacLineColor(aiwin.action,b._an))||'#ffce3a'; c.lineWidth=2.2;c.strokeStyle=_tc;c.shadowColor='rgba(0,0,0,.6)';c.shadowBlur=3;c.strokeRect(x-bw/2,y-bh,bw,bh);c.shadowBlur=0;c.globalAlpha=.14;c.fillStyle=_tc;c.fillRect(x-bw/2,y-bh,bw,bh);} /* TES rectangles de correction : en JAUNE, distincts de l'auto (blanc) */
         else { c.lineWidth=1;c.strokeStyle='rgba(255,255,255,.95)';c.shadowColor='rgba(0,0,0,.6)';c.shadowBlur=2;c.strokeRect(x-bw/2,y-bh,bw,bh);} c.restore(); });
       // petits numéros de progression sur les joueurs cliqués (discrets)
       pendRecs.forEach((r,i)=>{ const X=ox+r.seed[0]*dw, Y=oy+r.seed[1]*dh, rr=Math.max(5,dw*0.008); c.save(); c.beginPath(); c.arc(X,Y,rr,0,7); c.fillStyle='#00e08f'; c.strokeStyle='#062117'; c.lineWidth=1.5; c.globalAlpha=.9; c.fill(); c.stroke(); c.globalAlpha=1; c.fillStyle='#062117'; c.font='bold '+Math.max(7,Math.round(dw*0.010))+'px Arial'; c.textAlign='center'; c.textBaseline='middle'; c.fillText(String(i+1),X,Y); c.restore(); }); } }
@@ -9840,7 +10256,7 @@ function aiwinDraw(){ const cvt=document.getElementById('aiwcv'); if(!cvt)return
     //  2) RECTANGLES DE SUIVI des joueurs concernés (numérotés 0,1,2…), à corriger. Vert = corrigé.
     const _HL=fixHandles(aiwin.action,t);
     const _now=(performance.now?performance.now():Date.now());
-    _HL.forEach((h,i)=>{ try{ let px=h.x,py=h.y; const drag=(aiwin._fixDrag&&aiwin._fixDrag.anno===h.an&&aiwin._fixDrag.slot===h.slot); if(drag){px=aiwin._fixDrag.x;py=aiwin._fixDrag.y;} const bw=h.w*dw,bh=h.h*dh,x=px*dw,y=py*dh; const fixok=(h.slot<0?h.an._fixok:(h.fk&&h.fk._fixok)); const okGreen=(fixok&&_now<fixok); const dragGreen=(drag&&aiwin._fixDrag.onTarget); const bR=fixBadgeRect(h); const inBox=(aiwin._mouse&&aiwin._mouse[0]>=h.x-h.w/2&&aiwin._mouse[0]<=h.x+h.w/2&&aiwin._mouse[1]>=h.y-h.h&&aiwin._mouse[1]<=h.y); const inBadge=(aiwin._mouse&&aiwin._mouse[0]>=bR.x0&&aiwin._mouse[0]<=bR.x1&&aiwin._mouse[1]>=bR.y0&&aiwin._mouse[1]<=bR.y1); const hov=(aiwin.tool==='select'&&!drag&&(inBox||inBadge)); const col=(dragGreen||okGreen||hov)?'#00e676':(drag||h.an===aiwin.sel?'#ffce3a':'#ffffff'); c.save();
+    _HL.forEach((h,i)=>{ try{ let px=h.x,py=h.y; const drag=(aiwin._fixDrag&&aiwin._fixDrag.anno===h.an&&aiwin._fixDrag.slot===h.slot); if(drag){px=aiwin._fixDrag.x;py=aiwin._fixDrag.y;} const bw=h.w*dw,bh=h.h*dh,x=px*dw,y=py*dh; const fixok=(h.slot<0?h.an._fixok:(h.fk&&h.fk._fixok)); const okGreen=(fixok&&_now<fixok); const dragGreen=(drag&&aiwin._fixDrag.onTarget); const bR=fixBadgeRect(h); const inBox=(aiwin._mouse&&aiwin._mouse[0]>=h.x-h.w/2&&aiwin._mouse[0]<=h.x+h.w/2&&aiwin._mouse[1]>=h.y-h.h&&aiwin._mouse[1]<=h.y); const inBadge=(aiwin._mouse&&aiwin._mouse[0]>=bR.x0&&aiwin._mouse[0]<=bR.x1&&aiwin._mouse[1]>=bR.y0&&aiwin._mouse[1]<=bR.y1); const hov=(aiwin.tool==='select'&&!drag&&(inBox||inBadge)); const col=(dragGreen||okGreen||hov)?'#00e676':(drag||h.an===aiwin.sel?'#ffce3a':(tacLineColor(aiwin.action,h.an)||'#ffffff')); c.save();
       c.lineWidth=Math.max(1,dw/560)*(drag?1.8:1); c.strokeStyle=col; c.shadowColor='rgba(0,0,0,.5)'; c.shadowBlur=3; c.strokeRect(x-bw/2,y-bh,bw,bh); c.shadowBlur=0;
       // BADGE numéro (au-dessus, décalé si superposé) + fin connecteur vers la boîte
       let bR2; if(drag){ const _bw=0.032,_bh=0.026,_x0=px-_bw/2; bR2={x0:_x0,y0:(py-h.h)-0.006-_bh,x1:_x0+_bw,y1:(py-h.h)-0.006}; } else { bR2=h._badge||fixBadgeRect(h); }
@@ -9968,7 +10384,8 @@ function aiwinDraw(){ const cvt=document.getElementById('aiwcv'); if(!cvt)return
   if(aiwin._fixMode && aiwin._manMap){ const mt=(aiwin._manAnno&&aiwin._manAnno.trk)?{pts:aiwin._manAnno.trk,w:aiwin._manAnno._w,h:aiwin._manAnno._h}:null; c.save(); c.translate(ox,oy);
     if(mt&&mt.pts&&mt.pts.length){ c.strokeStyle='rgba(255,255,255,.30)'; c.lineWidth=1.4; c.beginPath(); mt.pts.forEach((p,i)=>{ i===0?c.moveTo(p.x*dw,p.y*dh):c.lineTo(p.x*dw,p.y*dh); }); c.stroke();
       c.strokeStyle='rgba(190,190,190,.5)'; c.lineWidth=1; const s=Math.max(2.5,dw*0.004); mt.pts.forEach(p=>{ const X=p.x*dw,Y=p.y*dh; c.beginPath(); c.moveTo(X-s,Y); c.lineTo(X+s,Y); c.moveTo(X,Y-s); c.lineTo(X,Y+s); c.stroke(); });
-      const pp=(mt.pts.length>1)?trkInterp({points:mt.pts},t):mt.pts[0]; if(pp){ const bw=(mt.w||0.05)*dw,bh=(mt.h||0.13)*dh; c.strokeStyle='rgba(0,224,143,.7)'; c.lineWidth=2; c.strokeRect(pp.x*dw-bw/2,pp.y*dh-bh,bw,bh); } }
+      const _isB=!!(aiwin._manAnno&&aiwin._manAnno.ball); if(_isB&&mt.pts.length>1){ const sm=trailSamples(mt.pts,mt.pts[0].t,mt.pts[mt.pts.length-1].t,1/120); c.strokeStyle='rgba(0,230,126,.85)'; c.lineWidth=1.6; c.beginPath(); sm.forEach((p,i)=>{ i===0?c.moveTo(p.x*dw,p.y*dh):c.lineTo(p.x*dw,p.y*dh); }); c.stroke(); }
+      const pp=(mt.pts.length>1)?(_isB?trailAt(mt.pts,t):trkInterp({points:mt.pts},t)):mt.pts[0]; if(pp){ const bw=(mt.w||0.05)*dw,bh=(mt.h||0.13)*dh; c.strokeStyle='rgba(0,224,143,.7)'; c.lineWidth=2; if(_isB){ c.beginPath(); c.arc(pp.x*dw,pp.y*dh,Math.max(4,bw/2+2),0,7); c.stroke(); } else c.strokeRect(pp.x*dw-bw/2,pp.y*dh-bh,bw,bh); } }
     if(aiwin._manDrag){ const d=aiwin._manDrag, x0=Math.min(d[0],d[2])*dw,y0=Math.min(d[1],d[3])*dh,x1=Math.max(d[0],d[2])*dw,y1=Math.max(d[1],d[3])*dh; c.strokeStyle='#00e08f'; c.lineWidth=2; c.setLineDash([5,4]); c.strokeRect(x0,y0,x1-x0,y1-y0); c.setLineDash([]); }
     if(aiwin._mouse && !aiwin._manDrag){ const mx=aiwin._mouse[0]*dw, my=aiwin._mouse[1]*dh; if(mx>=0&&mx<=dw&&my>=0&&my<=dh){ c.strokeStyle='rgba(0,230,126,.85)'; c.lineWidth=0.7; c.beginPath(); c.moveTo(mx,0); c.lineTo(mx,dh); c.moveTo(0,my); c.lineTo(dw,my); c.stroke(); const rr=Math.max(3,dw*0.006); c.fillStyle='rgba(0,230,126,.95)'; c.beginPath(); c.arc(mx,my,rr,0,7); c.fill(); c.strokeStyle='#062117'; c.lineWidth=1; c.beginPath(); c.arc(mx,my,rr,0,7); c.stroke(); } }
     c.restore(); }
@@ -10101,7 +10518,7 @@ function trkCovers(pts,t){ if(!pts||!pts.length)return false; let first=pts[0].t
 function fixBadgeRect(h){ if(h&&h._badge)return h._badge; const bw=0.032, bh=0.026; const x0=h.x-bw/2, y1=h.y-h.h-0.006; return {x0:x0, y0:y1-bh, x1:x0+bw, y1:y1}; }
 function fixHandles(a,t){ const hs=[]; if(!a)return hs;
   (a.aiAnnos||[]).forEach(an=>{ try{ if(!annoVisible(an,t))return;
-    if(an.trk&&an.type!=='trace'&&an.space!=='field'&&trkCovers(an.trk,t)){ const p=correctedPos(an,t); if(p)hs.push({an:an,slot:-1,x:p.x,y:p.y,w:(p.w||0.045),h:(p.h||0.11),fk:null}); }
+    if(an.trk&&an.type!=='trace'&&an.space!=='field'&&trkCovers(an.trk,t)){ const p=correctedPos(an,t); if(p)hs.push({an:an,slot:-1,x:p.x,y:p.y+(an.ball?(p.h||0)/2:0),w:(p.w||0.045),h:(p.h||0.11),fk:null}); }
     if(an.follow&&an.follow.length){ an.follow.forEach((fk,si)=>{ if(!fk||fk._ref)return; let p=null; if(fk.pts){ if(!trkCovers(fk.pts,t))return; p=trkInterp({points:fk.pts},t); } else if(fk.xy){ p={x:fk.xy[0],y:fk.xy[1]}; } if(p)hs.push({an:an,slot:si,x:p.x,y:p.y,w:(p.w||0.045),h:(p.h||0.11),fk:fk}); }); }
   }catch(e){} });
   // BADGES (numéros) placés SANS CHEVAUCHEMENT : centrés au-dessus de la boîte, empilés vers le haut si
@@ -10130,7 +10547,11 @@ function jnumOf(a,an,slot){ if(!a||!an)return 0;
 // Numéro STABLE par JOUEUR (identifiant _pid) : un joueur garde le même numéro (0,1,2…) quel que soit le
 // nombre de dessins posés dessus. Sert à la Correction IA « une ligne par joueur ».
 function _playerNum(a,pid){ if(pid==null)return 0; if(!a._pnums)a._pnums={}; if(a._pnums[pid]==null){ const used=new Set(Object.keys(a._pnums).map(k=>a._pnums[k])); let n=0; while(used.has(n))n++; a._pnums[pid]=n; } return a._pnums[pid]; }
-function aiwinClick(ev){ if(aiwin._board){ return boardClick(ev); }
+// s76 : le joueur sélectionné (bande) n'est « repris » que s'il est ABSENT de l'image à cet instant ; s'il est
+// visible, un nouveau rectangle = un NOUVEAU joueur (avant : le joueur sélectionné était modifié).
+function _fsAbsent(fs,t){ try{ const pts=(fs.slot<0)?(fs.an.trk||[]):((fs.an.follow&&fs.an.follow[fs.slot]&&fs.an.follow[fs.slot].pts)||[]); return !trkCovers(pts,t); }catch(e){ return true; } }
+function aiwinClick(ev){ if(ev&&(ev.button===2||(ev.button===0&&ev.ctrlKey&&/Mac/i.test(navigator.platform||''))))return;   // clic droit : menu d'équipe seulement
+  if(aiwin._board){ return boardClick(ev); }
   const cvt=document.getElementById('aiwcv'); const r=cvt.getBoundingClientRect(); const sx=(ev.clientX-r.left)*(cvt.width/r.width), sy=(ev.clientY-r.top)*(cvt.height/r.height); const rect=aiwin._rect||{ox:0,oy:0,dw:cvt.width,dh:cvt.height}; const nx=(sx-rect.ox)/rect.dw, ny=(sy-rect.oy)/rect.dh, t=vid.currentTime, a=aiwin.action;
   // POIGNÉES ZONE/CERCLE TERRAIN : cliquer-glisser un coin pour redimensionner directement à l'écran.
   if(aiwin.tool==='select' && !aiwin._fixMode && !aiwinPlaying && aiwin.sel && aiwin.sel.space==='field' && (aiwin.sel.type==='zone'||aiwin.sel.type==='circle'||FIELD_2PT.includes(aiwin.sel.type)) && aiwin.sel.fp && hasCalib(a)){
@@ -10154,6 +10575,7 @@ function aiwinClick(ev){ if(aiwin._board){ return boardClick(ev); }
     let lx=nx,ly=ny,moved=false;
     const mv=e=>{ const nn=toN(e.clientX,e.clientY); if(Math.hypot(nn[0]-nx,nn[1]-ny)>0.012)moved=true; lx=nn[0]; ly=nn[1]; aiwin._manDrag=[nx,ny,lx,ly]; };
     const up=()=>{ document.removeEventListener('mousemove',mv); document.removeEventListener('mouseup',up); aiwin._manDrag=null;
+      if(aiwin._manBall&&(!aiwin._manAnno||aiwin._manAnno.ball)){ _manBallUp(nx,ny,lx,ly,moved,a,rect); return; }
       // LIGNE VIVANTE : dès le 1er point on crée une vraie annotation persistante (elle reste sur le clip).
       const _tb=(typeof typicalPlayerBox==='function')?typicalPlayerBox():{w:0.03,h:0.075};
       let an=aiwin._manAnno; if(!an){ an=mkAnno('spot'); an.space='player'; an.trackOnly=true; an.manual=true; an.manualLock=true; an.trk=[]; an.tin=a.in; an.tout=a.out; an.corr=[]; an._w=_tb.w; an._h=_tb.h; a.aiAnnos=a.aiAnnos||[]; a.aiAnnos.push(an); aiwin._manAnno=an; }
@@ -10183,10 +10605,10 @@ function aiwinClick(ev){ if(aiwin._board){ return boardClick(ev); }
       if(db){
         // LIGNE SÉLECTIONNÉE -> on REPREND cette ligne (le trou d'absence est conservé), PAS de nouvelle ligne.
         const fs0=aiwin._fixSel;
-        if(fs0&&fs0.an&&(a.aiAnnos||[]).indexOf(fs0.an)>=0){ aiwin.sel=fs0.an; aiwin.selMulti=[fs0.an];
+        if(fs0&&fs0.an&&(a.aiAnnos||[]).indexOf(fs0.an)>=0&&_fsAbsent(fs0,t)){ aiwin.sel=fs0.an; aiwin.selMulti=[fs0.an];
           if(correctPlayerFrom(fs0.an,+t.toFixed(3),db.x,db.y)){ aiBar('🔄 Reprise sur la même ligne '+jnumOf(a,fs0.an,-1)+' (joueur détecté).'); setTimeout(aiBarHide,1700); ev.preventDefault(); return; }
           fs0.an._fixok=(performance.now?performance.now():Date.now())+1600; save(); aiwinParams(); renderAiTimeline(); aiRecompute(fs0.an,+t.toFixed(3),db.x,db.y,(db.w||0.05),(db.h||0.13)); aiBar('🔄 Reprise (encadré) sur la même ligne.'); setTimeout(aiBarHide,1700); ev.preventDefault(); return; }
-        const nn=mkAnno('spot'); nn._fixbox=true; nn.trackOnly=true; nn._pid='t'+uid(); nn.t0=+t.toFixed(3); placeStatic(nn,{x:db.x,y:db.y,w:(db.w||0.05),h:(db.h||0.13)});
+        aiwin._fixSel=null; const nn=mkAnno('spot'); nn._fixbox=true; nn.trackOnly=true; nn._pid='t'+uid(); nn.t0=+t.toFixed(3); placeStatic(nn,{x:db.x,y:db.y,w:(db.w||0.05),h:(db.h||0.13)});
         const _cd=nearestCandAt(db.x,db.y,t,null);
         if(_cd){ nn.trk=stitchTrackFrom(_cd,_cd.points[0].t); nn.tin=a.in; nn.tout=a.out; a.aiAnnos.push(nn); aiwin.sel=nn; aiwin.selMulti=[nn]; save(); aiwinParams(); renderAiTimeline(); aiBar('👤 Joueur ajouté (piste robuste continue réutilisée).'); setTimeout(aiBarHide,1400); ev.preventDefault(); return; }
         nn.trk=[{t:nn.t0,x:db.x,y:db.y,w:(db.w||0.05),h:(db.h||0.13)}]; nn.tin=a.in; nn.tout=a.out; a.aiAnnos.push(nn); aiwin.sel=nn; aiwin.selMulti=[nn]; nn._fixok=(performance.now?performance.now():Date.now())+1600; save(); aiwinParams(); renderAiTimeline(); aiRecompute(nn,+t.toFixed(3),db.x,db.y,(db.w||0.05),(db.h||0.13)); aiBar('▶ Suivi du joueur lancé (encadré manuel).'); setTimeout(aiBarHide,1400); ev.preventDefault(); return; }
@@ -10222,7 +10644,7 @@ function aiwinClick(ev){ if(aiwin._board){ return boardClick(ev); }
       // REPRISE d'un joueur SÉLECTIONNÉ (après disparition) : on ne crée PAS un nouveau suivi, on relance
       // CE joueur à partir de cet instant. Le début déjà bon est conservé ; le trou d'absence est remplacé.
       const fs=aiwin._fixMode?aiwin._fixSel:null;
-      if(fs&&fs.an&&(a.aiAnnos||[]).indexOf(fs.an)>=0){ aiwin._fixSel=null; aiwin.sel=fs.an; aiwin.selMulti=[fs.an];
+      if(fs&&fs.an&&(a.aiAnnos||[]).indexOf(fs.an)>=0&&_fsAbsent(fs,t)){ aiwin._fixSel=null; aiwin.sel=fs.an; aiwin.selMulti=[fs.an];
         // PROLONGER : si le joueur revenu est détecté ici -> on recolle sa piste robuste à partir d'ici (le trou
         // d'absence est conservé). Sinon (toujours invisible pour le moteur) -> suivi seedé sur l'encadré.
         if(correctPlayerFrom(fs.an,+t.toFixed(3),sxr,syr)){ aiBar('🔄 Joueur prolongé sur sa ligne (trou d\'absence conservé).'); setTimeout(aiBarHide,1700); return; }
@@ -10232,7 +10654,7 @@ function aiwinClick(ev){ if(aiwin._board){ return boardClick(ev); }
       // NOUVEAU rectangle INDÉPENDANT : piste seedée EXACTEMENT sur ta boîte, suivi mono-joueur frais
       // depuis cet instant jusqu'à la fin (ou coupure). AUCUNE réutilisation d'une piste YOLO voisine
       // -> le calcul ne dépend QUE de ta boîte, zéro interférence avec les autres rectangles.
-      const nn=mkAnno('spot'); nn._fixbox=true; nn.trackOnly=true; nn._indep=true; nn._pid='t'+uid(); nn.t0=+t.toFixed(3); placeStatic(nn,{x:cx,y:feet,w:w,h:h});
+      aiwin._fixSel=null; const nn=mkAnno('spot'); nn._fixbox=true; nn.trackOnly=true; nn._indep=true; nn._pid='t'+uid(); nn.t0=+t.toFixed(3); placeStatic(nn,{x:cx,y:feet,w:w,h:h});
       nn.trk=[{t:nn.t0,x:cx,y:feet,w:w,h:h}]; nn.tin=a.in; nn.tout=a.out; a.aiAnnos.push(nn); aiwin.sel=nn; aiwin.selMulti=[nn]; nn._fixok=(performance.now?performance.now():Date.now())+1600; save(); aiwinParams(); renderAiTimeline(); aiRecompute(nn,+t.toFixed(3),cx,feet,sbw,sbh); aiBar('➕ Suivi INDÉPENDANT lancé depuis ta boîte ('+(+t).toFixed(1)+'s → fin).'); setTimeout(aiBarHide,1800); };
     document.addEventListener('mousemove',mv); document.addEventListener('mouseup',up); ev.preventDefault(); return;
   }
@@ -10313,6 +10735,13 @@ function aiwinClick(ev){ if(aiwin._board){ return boardClick(ev); }
   if(aiwin.space==='field' && fieldCapable(aiwin.tool)){ if(!hasCalib(a)){ alert('Calibre d\'abord le terrain (📐 Terrain).'); return; } const f=imgToField(a,nx,ny,t); if(!f)return;
     if(FIELD_1PT.includes(aiwin.tool)){ const an=mkFieldAnno(aiwin.tool,[f]); an.tin=a.in;an.tout=a.out; a.aiAnnos.push(an); aiwin.sel=an; aiwin.selMulti=[an]; save(); aiwinParams(); renderAiTimeline(); return; }
     if(!aiwin.fpend){ aiwin.fpend=f; return; } const an2=mkFieldAnno(aiwin.tool,[aiwin.fpend,f]); an2.tin=a.in;an2.tout=a.out; a.aiAnnos.push(an2); aiwin.sel=an2; aiwin.selMulti=[an2]; aiwin.fpend=null; save(); aiwinParams(); renderAiTimeline(); return; }
+  if(aiwin.tool==='select' && !aiwin._board){   // s75 : MINI-TERRAIN -> glisser = déplacer, coin bas droit = agrandir / réduire
+    let tg=null,tr0=null; (a.aiAnnos||[]).forEach(an=>{ if(!an||an.type!=='tactique'||!an._tid)return; const rr=window._tacRects&&window._tacRects[an._tid]; if(rr&&nx>=rr.x0&&nx<=rr.x1&&ny>=rr.y0&&ny<=rr.y1){ tg=an; tr0=rr; } });
+    if(tg){ aiwin.sel=tg; aiwin.selMulti=[tg]; aiwinParams(); renderAiTimeline(); const corner=(nx>tr0.x1-(tr0.x1-tr0.x0)*0.14&&ny>tr0.y1-(tr0.y1-tr0.y0)*0.2); const x0=tg.x,y0=tg.y,w0=tg.mw||0.3;
+      const toN=(cx,cy)=>{ const ssx=(cx-r.left)*(cvt.width/r.width), ssy=(cy-r.top)*(cvt.height/r.height); return [(ssx-rect.ox)/rect.dw,(ssy-rect.oy)/rect.dh]; };
+      const mv=e=>{ const nn=toN(e.clientX,e.clientY); if(corner){ tg.mw=+Math.max(0.1,Math.min(0.95,w0+(nn[0]-nx))).toFixed(4); const sl=document.getElementById('tacW'); if(sl)sl.value=tg.mw; } else { tg.x=+Math.max(-0.2,Math.min(0.98,x0+(nn[0]-nx))).toFixed(4); tg.y=+Math.max(-0.2,Math.min(0.98,y0+(nn[1]-ny))).toFixed(4); } try{aiwinDraw();}catch(_){} };
+      const up=()=>{ document.removeEventListener('mousemove',mv); document.removeEventListener('mouseup',up); save(); };
+      document.addEventListener('mousemove',mv); document.addEventListener('mouseup',up); ev.preventDefault(); return; } }
   if(aiwin.tool==='select' && !aiwin._board){   // s71e : clic sur un PANNEAU (distance / vitesse / chrono) -> on le déplace
     let hb=null, hr=null; (a.aiAnnos||[]).forEach(an=>{ if(!an||!an.hud||!an._hid)return; const rr=window._hudRects[an._hid]; if(rr&&nx>=rr.x0&&nx<=rr.x1&&ny>=rr.y0&&ny<=rr.y1){ hb=an; hr=rr; } });
     if(hb){ aiwin.sel=hb; aiwin.selMulti=[hb]; aiwinParams(); renderAiTimeline(); const x0=hr.x0, y0=hr.y0;
@@ -10382,6 +10811,10 @@ function aiwinClick(ev){ if(aiwin._board){ return boardClick(ev); }
     if(!aiwin.pend||aiwin.pend.tool!=='rule'){ aiwin.pend={tool:'rule',p:[nx,ny]}; aiBar('📏 Clique le 2e point.'); setTimeout(aiBarHide,1500); return; }
     const an=mkAnno('rule'); an.space='player'; an.pts=[aiwin.pend.p.slice(),[nx,ny]]; an.color='#ffd23a'; an.color2='#14202b'; an.tin=a.in; an.tout=a.out; a.aiAnnos.push(an); aiwin.sel=an; aiwin.selMulti=[an]; aiwin.pend=null; save(); aiwinParams(); renderAiTimeline(); return;
   }
+  if(aiwin.tool==='tactique'){   // s75 : MINI-TERRAIN tactique posé à l'endroit du clic
+    if(!hasCalib(a)){ alert('Calibre d\'abord le terrain (📐 Terrain), puis valide : le suivi des joueurs se lance.'); return; }
+    const an=mkAnno('tactique'); delete an.vin; an._t0c=a.in; an.space='player';   /* visible sur TOUTE l'action (pas seulement à partir du curseur) */ an.mw=0.3; an.x=Math.max(0.01,Math.min(0.99-an.mw,nx-an.mw/2)); an.y=Math.max(0.01,Math.min(0.75,ny-0.1)); an.op=1; an.trails=true; an.showBall=true; an.showRef=true; an._refDef=2; an.tin=a.in; an.tout=a.out; an._tid='t'+uid(); an.mm=null;
+    a.aiAnnos.push(an); aiwin.sel=an; aiwin.selMulti=[an]; aiwin.tool='select'; try{ document.querySelectorAll('#aiwTools button[data-tool],button[data-tool]').forEach(x=>x.classList.toggle('on',x.dataset.tool==='select')); }catch(_){} save(); aiwinParams(); renderAiTimeline(); tacAnalyse(a,an); ev.preventDefault(); return; }
   if(aiwin.tool==='chrono'){   // CHRONO : posé à un endroit, défile à la lecture
     const an=mkAnno('chrono'); an.space='player'; an.x=nx; an.y=ny; an.color='#ffffff'; an.color2='#12406b'; an.tin=+t.toFixed(2); an.tout=a.out; a.aiAnnos.push(an); aiwin.sel=an; aiwin.selMulti=[an]; save(); aiwinParams(); renderAiTimeline(); aiBar('⏱ Chrono posé — il défile à la lecture.'); setTimeout(aiBarHide,1600); return;
   }
@@ -10566,7 +10999,7 @@ function aiwinParams(){ _aiwinParams0(); try{ _aiSectionize(); }catch(e){ try{ c
 const AISEC_DEF={ suivi:{t:'👤 Suivi du joueur'}, app:{t:'🎨 Apparence'}, txt:{t:'🅣 Texte'}, dist:{t:'📏 Distance',tg:'awMeas'}, hud:{t:'📊 Panneau (tableau)',tg:'awHud'}, anim:{t:'🎬 Apparition / Disparition'}, div:{t:'⚙️ Divers'} };
 const AISEC_ORDER=['suivi','app','txt','dist','hud','anim','div'];
 const AISEC_MAP={ awClr:'suivi',awVkClr:'suivi',awPJsel:'suivi',
-  awC:'app',awC2:'app',awW:'app',awO:'app',awH:'app',awOutlineColor:'app',awOutlineW:'app',awUnder:'app',awF:'app',awFA:'app',awSA:'app',awRingColor:'app',awRing:'app',awBeamTop:'app',awBeamOp:'app',awWallH:'app',awStrokeColor:'app',awFillColor:'app',awGradA:'app',awWave:'app',awGrad:'app',awShade:'app',awShadeShape:'app',awShadeA:'app',awGArr:'app',awGHide:'app',awFs:'app',awFlag:'app',awDur:'app',
+  awC:'app',awC2:'app',awW:'app',awO:'app',awH:'app',awOutlineColor:'app',awOutlineW:'app',awUnder:'app',awF:'app',awFA:'app',awSA:'app',awRingColor:'app',awRing:'app',awBeamTop:'app',awBeamOp:'app',awWallH:'app',awStrokeColor:'app',awFillColor:'app',awGradA:'app',awWave:'app',awGrad:'app',awShade:'app',awShadeShape:'app',awShadeA:'app',awGArr:'app',awGHide:'app',awFs:'app',awFlag:'app',awDur:'app',awTStyle:'app',awTSm:'app',awTGlow:'app',awTTaper:'app',awTW:'app',awTLen:'app',awTInt:'app',
   awTx:'txt',awTxFont:'txt',awTxBold:'txt',awTxItal:'txt',awTxBg:'txt',awTxOutline:'txt',awFS:'txt',awRot:'txt',awTilt:'txt',awZLabel:'txt',awZFont:'txt',awZBold:'txt',awZOutline:'txt',awZRot:'txt',awZLS:'txt',awZLC:'txt',awPtext:'txt',awNum:'txt',awPStyleGrid:'txt',awNStyleGrid:'txt',awOffReset:'txt',
   awMeas:'dist', awHud:'hud',awHudTitle:'hud',awHudBg:'hud',awHudBgA:'hud',awHudVal:'hud',awHudTxt:'hud',awHudFont:'hud',awHudSize:'hud',awHudKeep:'hud',awHudPos:'hud',
   awAppear:'anim',awAppearDur:'anim',awDisap:'anim',awDisapDur:'anim', awChReset:'div' };
@@ -10621,12 +11054,12 @@ function _aiwinParams0(){ const pr=document.getElementById('aiwPr'); if(!pr)retu
     // Panneau ÉPINGLÉ : encadré vert avec le seul bouton « Faire un mappage manuel » — ne bouge jamais.
     let h='<div style="border:1.5px solid var(--accent);border-radius:10px;padding:10px 12px">'
       +'<div style="font-weight:800;color:var(--accent);letter-spacing:.4px;margin-bottom:8px">Correction IA</div>'
-      +'<button class="btn sm '+(mm?'':'acc')+'" id="'+(mm?'mmStop':'mmStart')+'" style="width:100%">'+(mm?'■ Arrêter le mappage manuel':'✋ Faire un mappage manuel')+'</button>';
+      +_manModeHTML(mm)+'<button class="btn sm '+(mm?'':'acc')+'" id="'+(mm?'mmStop':'mmStart')+'" style="width:100%">'+(mm?'■ Arrêter le mappage manuel':'✋ Faire un mappage manuel')+'</button>';
     if(mm){ h+='<button class="btn sm acc" id="mmSave" style="width:100%;margin-top:10px">✅ Valider</button>'
       +'<button class="btn sm" id="mmUndo" style="width:100%;margin-top:6px">↩︎ Effacer le dernier point</button>'; }
     h+='</div>';
-    pr.innerHTML=h;
-    const b1=document.getElementById('mmStart'); if(b1)b1.onclick=()=>{ aiwin._manMap=true; aiwin._manAnno=null; aiwin.tool='select'; try{vid.pause();}catch(e){} aiwinPlaying=false; const pb=document.getElementById('aiwPlay'); if(pb)pb.textContent='▶'; aiBar('✋ Mappage manuel : trace un rectangle sur le joueur, puis clique-le à chaque image.'); setTimeout(aiBarHide,4000); aiwinParams(); };
+    pr.innerHTML=h; _manModeWire();
+    const b1=document.getElementById('mmStart'); if(b1)b1.onclick=()=>{ aiwin._manMap=true; aiwin._manAnno=null; aiwin.tool='select'; try{vid.pause();}catch(e){} aiwinPlaying=false; const pb=document.getElementById('aiwPlay'); if(pb)pb.textContent='▶'; aiBar(aiwin._manBall?'⚽ Suivi du ballon : clique le centre du ballon à chaque image.':'✋ Mappage manuel : trace un rectangle sur le joueur, puis clique-le à chaque image.'); setTimeout(aiBarHide,4000); aiwinParams(); };
     const bs=document.getElementById('mmSave'); if(bs)bs.onclick=finishManualMap;
     const bu=document.getElementById('mmUndo'); if(bu)bu.onclick=()=>{ const an=aiwin._manAnno; if(an&&an.trk&&an.trk.length){ an.trk.pop(); if(an.trk.length<2){} save(); renderAiTimeline(); } aiwinParams(); };
     const bp=document.getElementById('mmStop'); if(bp)bp.onclick=()=>{ dropStubManAnno(); aiwin._manMap=false; aiwin._manAnno=null; aiwin._manDrag=null; save(); aiBarHide(); aiwinParams(); renderAiTimeline(); };
@@ -10759,13 +11192,23 @@ function _aiwinParams0(){ const pr=document.getElementById('aiwPr'); if(!pr)retu
     B('awDel','onclick',()=>{ a._deleted=true; _followQ=_followQ.filter(j=>j.an!==a); if(a._jobs&&a._jobs.length){ cancelAiJobs(a._jobs); } const i=aiwin.action.aiAnnos.indexOf(a); if(i>=0)aiwin.action.aiAnnos.splice(i,1); aiwin.sel=null; save(); aiwinParams(); renderAiTimeline(); });
     return;
   }
+  if(a.type==='tactique'){ pr.innerHTML='<b style="color:var(--accent)">🗺 Mini-terrain tactique</b>'+tacParamsHTML(a)+'<button class="btn sm danger" id="awDel" style="width:100%;margin-top:12px">🗑 Supprimer ce dessin</button>'; tacParamsWire(a,pr); return; }
   const isArrow=['arrow','arrowc','arrow3d','darrow','dribble','run'].includes(a.type);
   let h='<b style="color:var(--accent)">'+(AIWIN_NAMES[a.type]||String(a.type||'').toUpperCase())+'</b>';
   if(a.space==='field'){ h+='<div class="arow"><label>Attaché à</label><b>🌍 Terrain</b></div>'; }
-  if(a.type==='trace'){ const _tds=a.dashStyle||(a.dash?'tirets':'plein');
+  if(a.type==='trace'){ const _tds=a.dashStyle||(a.dash?'tirets':'plein'); const _ts=a.tstyle||'classique';
+    h+='<div class="arow" style="flex-direction:column;align-items:stretch;gap:4px"><label>Style de traînée</label><div id="awTStyle" style="display:grid;grid-template-columns:repeat(3,1fr);gap:4px">'+TRAIL_STYLES.map(o=>'<button type="button" class="btn xs'+(o[0]===_ts?' acc':'')+'" data-ts="'+o[0]+'" style="padding:5px 2px'+(o[0]===_ts?';background:#00e08f;color:#06210f;font-weight:800;border-color:#00e08f':'')+'">'+o[1]+'</button>').join('')+'</div></div>';
+    h+='<div class="arow"><label>Lissage</label><input type="range" id="awTSm" min="0" max="0.6" step="0.02" value="'+(a.smooth!=null?a.smooth:0.22)+'"></div>';
+    if(_ts==='classique'){ h+='<div class="arow"><label>✨ Effet brillant</label><input type="checkbox" id="awTGlow" '+(a.glow?'checked':'')+'></div><div class="arow"><label>Queue effilée</label><input type="checkbox" id="awTTaper" '+(a.taper!==false?'checked':'')+'></div>'; }
+    if(_ts==='classique'){
     h+='<div class="arow"><label>Durée trace (s)</label>'+aiStepHTML('awDur',(a.dur||3),0.5,20,0.5,'s')+'</div>';
     h+='<div class="arow" style="flex-direction:column;align-items:flex-start;gap:2px"><label>Style de trait</label>'+dashRowHTML(_tds)+'</div>';
     h+=colBtnHTML('awOutlineColor','Couleur contour',a.outlineColor||'#000000','outlineColor')+'<div class="arow"><label>Épaisseur contour</label><input type="range" id="awOutlineW" min="0" max="1" step="0.05" value="'+(a.outlineW!=null?a.outlineW:0.3)+'"></div>'; }
+    else { h+='<div class="arow"><label>Largeur</label><input type="range" id="awTW" min="0.3" max="2.6" step="0.05" value="'+(a.tw!=null?a.tw:1)+'"></div>';
+      h+='<div class="arow"><label>Durée de trace</label><input type="range" id="awTLen" min="0.1" max="10" step="0.05" value="'+(a.tlen!=null?a.tlen:0.35)+'"></div>';
+      h+='<div class="arow"><label>Intensité</label><input type="range" id="awTInt" min="0.2" max="1.5" step="0.05" value="'+(a.tint!=null?a.tint:1)+'"></div>';
+      if(_ts==='fleche'){ h+='<div class="arow" style="flex-direction:column;align-items:flex-start;gap:2px"><label>Style de trait</label>'+dashRowHTML(_tds)+'</div>'; h+=colBtnHTML('awUnder','Sous-couche',a.underColor||'#000000','underColor'); }
+      h+='<div class="hint" style="margin:2px 0 6px">La couleur se choisit plus bas (palette 40 couleurs).</div>'; } }
   if(a.type==='poly'){ h+=colBtnHTML('awRingColor','Couleur anneaux',a.ringColor||a.color||'#00e08f','ringColor')+colBtnHTML('awC2','Couleur anneau (intérieur)',a.color2||'#ffffff','color2')
     +'<div class="arow"><label>Anneaux joueurs</label><input type="checkbox" id="awRing" '+(a.ring!==false?'checked':'')+'></div>'
     +'<div class="arow"><label>Remplissage</label><select id="awF"><option value="raye"'+(a.fill!=='plein'?' selected':'')+'>Rayé</option><option value="plein"'+(a.fill==='plein'?' selected':'')+'>Plein</option></select></div>'
@@ -10867,6 +11310,8 @@ function _aiwinParams0(){ const pr=document.getElementById('aiwPr'); if(!pr)retu
   B('awWave','onchange',e=>{ a.wave=e.target.checked; save(); }); B('awGrad','onchange',e=>{ a.grad=e.target.checked; save(); }); B('awGradA','oninput',e=>{ a.gradA=+e.target.value; save(); });
   B('awGArr','onchange',e=>{ a.arrow=e.target.checked; save(); try{aiwinDraw();}catch(_){} }); B('awGHide','onchange',e=>{ a.hideSrc=e.target.checked; save(); try{aiwinDraw();}catch(_){} });
   aiWireStep('awDur',v=>{ a.dur=v; save(); try{aiwinDraw();}catch(_){} });
+  { const _g=document.getElementById('awTStyle'); if(_g)_g.querySelectorAll('[data-ts]').forEach(b=>b.onclick=()=>{ const old=a.tstyle||'classique', nw=b.dataset.ts; if(!a.color||String(a.color).toLowerCase()===String(TRAIL_DEFCOL[old]||'').toLowerCase())a.color=TRAIL_DEFCOL[nw]; a.tstyle=nw; save(); aiwinParams(); try{aiwinDraw();}catch(_){} }); }
+  B('awTW','oninput',e=>{ a.tw=+e.target.value; save(); try{aiwinDraw();}catch(_){} }); B('awTSm','oninput',e=>{ a.smooth=+e.target.value; save(); try{aiwinDraw();}catch(_){} }); B('awTGlow','onchange',e=>{ a.glow=e.target.checked; save(); try{aiwinDraw();}catch(_){} }); B('awTTaper','onchange',e=>{ a.taper=e.target.checked; save(); try{aiwinDraw();}catch(_){} }); B('awTLen','oninput',e=>{ a.tlen=+e.target.value; save(); try{aiwinDraw();}catch(_){} }); B('awTInt','oninput',e=>{ a.tint=+e.target.value; save(); try{aiwinDraw();}catch(_){} });
   B('awPtext','oninput',e=>{a.text=e.target.value;save();try{aiwinDraw();}catch(_){} try{ document.querySelectorAll('#awPStyleGrid .pstyle-ex').forEach(cv=>{ const cx=cv.getContext('2d'); cx.clearRect(0,0,150,46); drawPText(cx,75,33,1200,{text:a.text||'Joueur',pstyle:cv.dataset.st,color:a.color||'#fff',color2:a.color2||'#ffd23a',fs:1.05}); }); }catch(_){} }); B('awNum','oninput',e=>{a.num=+e.target.value;save();try{aiwinDraw();}catch(_){}});
   B('awDel','onclick',()=>{ a._deleted=true; _followQ=_followQ.filter(j=>j.an!==a); if(a._jobs&&a._jobs.length){ cancelAiJobs(a._jobs); aiwin._activeJobs=(aiwin._activeJobs||[]).filter(j=>a._jobs.indexOf(j)<0); } if(aiwin._building===a)aiwin._building=null; const i=aiwin.action.aiAnnos.indexOf(a); if(i>=0)aiwin.action.aiAnnos.splice(i,1); aiwin.sel=null; save(); aiwinParams(); renderAiTimeline(); });
 }
@@ -10991,6 +11436,7 @@ function annoDefVWin(an){ const a=aiwin.action; if(!a)return [0,1]; const span=(
 function _myTrackBoxesAt(t){ const a=aiwin.action; if(!a)return []; const out=[];
   (a.aiAnnos||[]).forEach(an=>{ if(!an.trackOnly||!an.trk||!an.trk.length||an.space==='field'||an.type==='trace')return;
     if(!trkCovers(an.trk,t))return;   // s58 : hors de ta piste (avant/après/trou) -> plus de rectangle figé à la dernière position
+    if(an.ball){ const q=trailAt(an.trk,t); if(q){ const bw=Math.max(0.03,(q.w||0.012)*1.6), bh=Math.max(0.03,(q.h||0.02)*1.6); out.push({x:q.x,y:q.y+bh/2,w:bw,h:bh,_mine:true,_an:an,_ball:true}); } return; }
     const p=trkInterp({points:an.trk},t); if(p&&p.x!=null&&p.y!=null)out.push({x:p.x,y:p.y,w:p.w||0.04,h:p.h||0.1,_mine:true,_an:an}); });
   return out; }
 // ===== s58 — UN RECTANGLE FIABLE PAR JOUEUR =====
@@ -11042,13 +11488,14 @@ function _shownPlayerBoxes(t){
   //    En Correction IA, tes joueurs ont déjà leur rectangle numéroté -> on n'en remet pas un 2e.
   if(aiwin._fixMode){ let H=[]; try{ H=fixHandles(aiwin.action,t)||[]; }catch(e){}
     if(H.length)base=base.filter(b=>!H.some(h=>_sameBox(b,{x:h.x,y:h.y,w:h.w,h:h.h},true))); return base; }
-  _myTrackBoxesAt(t).forEach(m=>{ let bi=-1,bs=-1; base.forEach((b,i)=>{ if(b._an)return; if(_sameBox(b,m,true)){ const s=_boxIoU(b,m); if(s>bs){bs=s;bi=i;} } });
+  _myTrackBoxesAt(t).forEach(m=>{ if(m._ball){ base.push(m); return; } let bi=-1,bs=-1; base.forEach((b,i)=>{ if(b._an)return; if(_sameBox(b,m,true)){ const s=_boxIoU(b,m); if(s>bs){bs=s;bi=i;} } });
     if(bi>=0){ base[bi]._mine=true; base[bi]._an=m._an; } else base.push(m); });
   return base; }
 function pickGreenBox(nx,ny,t,boxes){
   // AU CLIC : si le rectangle VERT affiché à l'écran est sous ce même point, c'est LUI, tel quel (verrou absolu).
   if(!boxes){ const hg=aiwin._hovGreen; if(hg&&hg.b&&Math.abs((hg.t||0)-t)<0.02&&Math.hypot((hg.mx||0)-nx,(hg.my||0)-ny)<0.006)return hg.b; }
   boxes=boxes||_shownPlayerBoxes(t); let bb=null,bd=1e9;
+  for(const b of boxes){ if(b._ball&&nx>=b.x-b.w/2&&nx<=b.x+b.w/2&&ny>=b.y-b.h&&ny<=b.y)return b; }   // s74 : le ballon (petit) passe avant le joueur qui le touche
   for(const b of boxes){ const w=(b.w||0.05),h=(b.h||0.13); if(nx>=b.x-w*0.52&&nx<=b.x+w*0.52&&ny>=b.y-h*1.04&&ny<=b.y+h*0.05){ const d=Math.hypot(b.x-nx,(b.y-h*0.5)-ny); if(d<bd){bd=d;bb=b;} } }
   if(!bb){ bd=0.045; boxes.forEach(b=>{ const d=Math.hypot(b.x-nx,(b.y-(b.h||0.13)*0.5)-ny); if(d<bd){bd=d;bb=b;} }); }
   return bb; }
@@ -11242,7 +11689,7 @@ async function aiRecomputeFollow(an,slot,fromT,seedX,seedY,seedBw,seedBh){ if(an
     setTimeout(poll,650); };
   poll();
 }
-const AIWIN_NAMES={arrow:'Flèche',arrowc:'Arrondi',arrow3d:'Passe 3D',darrow:'Double',dribble:'Dribble',run:'Course',line:'Ligne',mur:'Mur',trace:'Trace',circle:'Zone ronde',zone:'Zone carré',poly:'Polygone',spot:'Anneau',proj:'Faisceau',num:'Numéro',ptext:'Texte joueur',speed:'Vitesse',offside:'Hors-jeu',rule:'Règle',chrono:'Chrono',vision:'Vision',ghost:'Fantôme',zoom:'Zoom',text:'Texte',shade:'Ombre',zonef:'Zone terrain',circlef:'Cercle terrain'};
+const AIWIN_NAMES={tactique:'Mini-terrain',arrow:'Flèche',arrowc:'Arrondi',arrow3d:'Passe 3D',darrow:'Double',dribble:'Dribble',run:'Course',line:'Ligne',mur:'Mur',trace:'Trace',circle:'Zone ronde',zone:'Zone carré',poly:'Polygone',spot:'Anneau',proj:'Faisceau',num:'Numéro',ptext:'Texte joueur',speed:'Vitesse',offside:'Hors-jeu',rule:'Règle',chrono:'Chrono',vision:'Vision',ghost:'Fantôme',zoom:'Zoom',text:'Texte',shade:'Ombre',zonef:'Zone terrain',circlef:'Cercle terrain'};
 // ===== TEMPS VIRTUEL (arrêts sur image insérés) : la timeline inclut la durée des gels ; la vidéo, elle, ne saute pas.
 function aiTotFrz(a){ let o=0; if(a&&a.aiFreezes)a.aiFreezes.forEach(f=>o+=(f.dur||3)); return o; }
 function aiFrzOffset(a,tr){ let o=0; if(a&&a.aiFreezes)a.aiFreezes.forEach(f=>{ if(f.t<tr-1e-4)o+=(f.dur||3); }); return o; }
@@ -11321,7 +11768,7 @@ function renderAiTimeline(){ const tl=document.getElementById('aiwTL'); if(!tl||
     const used=[...new Set(arr.map(it=>it._ln))].sort((x,y)=>x-y); const map={}; used.forEach((v,i)=>map[v]=i);
     const laneHtml=used.map(()=>''); arr.forEach(it=>{ laneHtml[map[it._ln]]+=it.html; });
     laneHtml.forEach((html,idx)=>rows.push({label:idx===0?label:'',mute:idx===0?opts.mute:null,muted:opts.muted,html:html,grpEnd:idx===laneHtml.length-1})); };
-  if(aiwin._fixMode){
+  if(aiwin._fixMode){ try{ tacAutoTeams(a); }catch(e){}
     // ===== CORRECTION IA : timeline dédiée aux JOUEURS, une piste numérotée par joueur (0,1,2…).
     //        Inclut les pistes .trk ET chaque joueur d'un dessin multi-joueurs (follow[slot]). =====
     // UNE LIGNE PAR JOUEUR : les dessins rattachés au même joueur (_pid) partagent UNE seule ligne, quel que
@@ -11340,7 +11787,7 @@ function renderAiTimeline(){ const tl=document.getElementById('aiwTL'); if(!tl||
       let tin,tout; if(pts.length){ tin=pts[0].t; tout=pts[0].t; for(const p of pts){ if(p.t<tin)tin=p.t; if(p.t>tout)tout=p.t; } } else { tin=an.tin!=null?an.tin:a.in; tout=an.tout!=null?an.tout:a.out; }
       const l=pct(tin), w=Math.max(2,pct(tout)-pct(tin)); const fixok=(h.slot<0?an._fixok:(h.fk&&h.fk._fixok)); const green=(fixok&&_nowP<fixok); const pn=jnumOf(a,an,h.slot);   /* s58 : même numéro que le badge à l'écran */
       const hd=pts.length?('<span class="hdl" data-i="'+gi+'" data-slot="'+h.slot+'" data-trim="1" data-edge="l" style="left:0"></span>'):''; const hd2=pts.length?('<span class="hdl" data-i="'+gi+'" data-slot="'+h.slot+'" data-trim="1" data-edge="r" style="right:0"></span>'):'';
-      const seg='<div class="seg'+(selSet(an)?' sel':'')+'" data-i="'+gi+'" data-slot="'+h.slot+'" data-jn="'+pn+'" style="left:'+l+'%;width:'+w+'%;background:'+(green?'#00e676':'#ffce3a')+';color:#062117">'+hd+'👤 '+pn+hd2+'</div>'; rows.push({label:'Joueur '+pn,html:seg,grpEnd:true}); });
+      const seg='<div class="seg'+(selSet(an)?' sel':'')+'" data-i="'+gi+'" data-slot="'+h.slot+'" data-jn="'+pn+'" style="left:'+l+'%;width:'+w+'%;background:'+(green?'#00e676':(tacLineColor(a,an)||'#ffce3a'))+';color:'+(green?'#062117':tacInk(tacLineColor(a,an)||'#ffce3a'))+'" title="Clic droit : choisir l\'équipe">'+hd+'👤 '+pn+hd2+'</div>'; rows.push({label:'Joueur '+pn,html:seg,grpEnd:true}); });
   } else if(tab==='map'){
     let cb=''; (a.calibs||[]).forEach((c,i)=>{ const bad=(c.ok===false); if((c.kind==='snap'||c.kind==='prop')&&!bad&&!c.manual)return; cb+='<i class="calm'+(bad?' bad':'')+(c.manual?' man':'')+'" data-cal="'+i+'" style="left:'+pct(c.t)+'%" title="'+(bad?'À corriger':'Validé')+(c.conf!=null?(' ('+Math.round(c.conf*100)+'%)'):'')+'"></i>'; });
     rows.push({label:'Terrain',grpEnd:true,html:'<div class="calbar" style="position:absolute;inset:0;border:none">'+cb+'</div>'+((a.calibs||[]).length?'':'<span class="tlempty">Aucune calibration</span>')});
