@@ -5488,11 +5488,11 @@ function kickAnnoLoop(){ const el=document.getElementById('anno'); if(!_annoRaf 
 document.querySelectorAll('#anno .tool[data-tool]').forEach(b=>b.onclick=()=>{ commitLine(); anno.tool=b.dataset.tool; document.querySelectorAll('#anno .tool[data-tool]').forEach(x=>x.classList.remove('on')); b.classList.add('on'); if(anno.tool!=='select')anno.sel=null; redrawAnno(); renderAnnoParams(); });
 function resetTo(tool){ anno.tool=tool; anno.lineBuf=null; anno._ap1=null; document.querySelectorAll('#anno [data-tool]').forEach(x=>x.classList.toggle('on', x.dataset.tool===tool)); }
 function resetToSel(){ resetTo('select'); }
-function commitLine(){ if(anno.lineBuf&&anno.lineBuf.length>=2){ const lb=anno.lineBuf.slice(), tool=anno._lbTool||'line'; let d; if(tool==='mur'){ d={type:'mur',pts:lb,x1:lb[0][0],y1:lb[0][1],x2:lb[lb.length-1][0],y2:lb[lb.length-1][1],color:anno.color,w:anno.w,op:anno.op,wallH:0.11,fillA:0.3,strokeA:0.9,anim:anno.anim||0,st:(anno.curState||1)}; } else { d={type:'line',pts:lb,color:anno.color,w:anno.w,op:anno.op,ringW:1,anim:anno.anim||0,st:(anno.curState||1)}; } anno.fz.annotations.push(d); anno.sel=d; save(); } anno.lineBuf=null; anno._lbTool=null; }
-const TOOL_LABELS={tactique:'Mini-terrain',select:'Sélection',correct:'Corriger',arrow:'Flèche',arrowc:'Arrondi',arrow3d:'Flèche 3D',darrow:'Double',dribble:'Dribble',run:'Course',line:'Ligne',mur:'Mur',trace:'Trace',circle:'Zone ronde',zone:'Zone carré',spot:'Anneau',proj:'Faisceau',num:'Numéro',ptext:'Texte joueur',speed:'Vitesse',offside:'Hors-jeu',rule:'Règle',chrono:'Chrono',vision:'Vision',ghost:'Fantôme',zoom:'Zoom',text:'Texte',zonef:'Zone T.',circlef:'Cercle T.',poly:'Polygone',image:'Image',field:'Terrain',offside:'Hors-jeu',bdot:'Marqueur',cone:'Cône',disc:'Coupelle',ladder:'Échelle',ball:'Ballon',jersey:'Maillot',teamA:'Équipe A',teamB:'Équipe B',shade:'Ombre',plot:'Plot',minigoal:'Petit but'};
+function commitLine(){ if(anno.lineBuf&&anno.lineBuf.length>=2){ const lb=anno.lineBuf.slice(), tool=anno._lbTool||'line'; let d; if(tool==='poly'){ d={type:'poly',pts:lb,color:anno.color,w:anno.w,op:anno.op,fill:'raye',fillA:0.28,strokeA:0.9,ring:true,ringColor:anno.color,color2:'#ffffff',anim:anno.anim||0,st:(anno.curState||1)}; } else if(tool==='mur'){ d={type:'mur',pts:lb,x1:lb[0][0],y1:lb[0][1],x2:lb[lb.length-1][0],y2:lb[lb.length-1][1],color:anno.color,w:anno.w,op:anno.op,wallH:0.11,fillA:0.3,strokeA:0.9,anim:anno.anim||0,st:(anno.curState||1)}; } else { d={type:'line',pts:lb,color:anno.color,w:anno.w,op:anno.op,ringW:1,anim:anno.anim||0,st:(anno.curState||1)}; } anno.fz.annotations.push(d); anno.sel=d; save(); } anno.lineBuf=null; anno._lbTool=null; }
+const TOOL_LABELS={text3d:'Texte 3D',tactique:'Mini-terrain',select:'Sélection',correct:'Corriger',arrow:'Flèche',arrowc:'Arrondi',arrow3d:'Flèche 3D',darrow:'Double',dribble:'Dribble',run:'Course',line:'Ligne',mur:'Mur',trace:'Trace',circle:'Zone ronde',zone:'Zone carré',spot:'Anneau',proj:'Faisceau',num:'Numéro',ptext:'Texte joueur',speed:'Vitesse',offside:'Hors-jeu',rule:'Règle',chrono:'Chrono',vision:'Vision',ghost:'Fantôme',zoom:'Zoom',text:'Texte',zonef:'Zone T.',circlef:'Cercle T.',poly:'Polygone',image:'Image',field:'Terrain',offside:'Hors-jeu',bdot:'Marqueur',cone:'Cône',disc:'Coupelle',ladder:'Échelle',ball:'Ballon',jersey:'Maillot',teamA:'Équipe A',teamB:'Équipe B',shade:'Ombre',plot:'Plot',minigoal:'Petit but'};
 const TWOCLICK=['arrow','arrowc','arrow3d','darrow','dribble','run','circle','zone','shade'];
 // Le mappage terrain sur ARRÊT SUR IMAGE est retiré (le mappage manuel reste dans le Suivi IA). Plus d'outils field/offside ici.
-const ANNO_GROUPS=[['',['select']],['Flèches',['arrow','arrowc','arrow3d','darrow','dribble']],['Commun',['line','mur','proj','spot','circle','zone','shade','vision','ghost','zoom','text','image']],['Joueur',['num','ptext']]];
+const ANNO_GROUPS=[['',['select']],['Flèches',['arrow','arrowc','arrow3d','darrow','dribble']],['Commun',['line','mur','poly','proj','spot','circle','zone','shade','vision','ghost','zoom','text','image']],['Joueur',['num','ptext']]];
 function buildAnnoTools(){ const box=document.getElementById('annoTools'); if(!box)return; box.innerHTML='';
   ANNO_GROUPS.forEach(g=>{ if(g[0]){ const h=document.createElement('div'); h.className='cat'; h.textContent=g[0]; box.appendChild(h); }
     const grid=document.createElement('div'); grid.className='grid';
@@ -5547,7 +5547,7 @@ function openColorPop(anchor,cur,onPick){
 function colBtnHTML(id,label,val,prop){ val=(val||'#FFFFFF');
   return '<div class="arow"><label>'+label+'</label><button type="button" class="colbtn" id="'+id+'" data-prop="'+(prop||'')+'" data-val="'+val+'" style="display:flex;align-items:center;gap:8px;background:#1d1d22;border:1px solid var(--line);border-radius:7px;padding:4px 9px;cursor:pointer"><span class="csw" style="width:20px;height:20px;border-radius:5px;background:'+val+';box-shadow:0 0 0 1px rgba(0,0,0,.5)"></span><span class="chx" style="font-size:11px;color:#cfe6db;font-weight:700;letter-spacing:.5px">'+val.toUpperCase()+'</span></button></div>'; }
 function bindColBtns(root,apply){ (root||document).querySelectorAll('.colbtn').forEach(btn=>{ if(btn._cpBound)return; btn._cpBound=1; btn.onclick=ev=>{ ev.preventDefault(); ev.stopPropagation(); openColorPop(btn, btn.dataset.val||'#FFFFFF', v=>{ btn.dataset.val=v; const sw=btn.querySelector('.csw'); if(sw)sw.style.background=v; const t=btn.querySelector('.chx'); if(t)t.textContent=v.toUpperCase(); apply(btn.dataset.prop||btn.id, v); }); }; }); }
-const ID2PROP={apColor:'color',apColor2:'color2',apUnder:'underColor',apBgColor:'bgColor',apBorderColor:'borderColor',apOutlineColor:'outlineColor',apRingColor:'ringColor',apFillColor:'fillColor',apStrokeColor:'strokeColor',apRingIn:'ringInner',apRingOut:'ringOuter'};
+const ID2PROP={apGradCol:'gradCol',apColor:'color',apColor2:'color2',apUnder:'underColor',apBgColor:'bgColor',apBorderColor:'borderColor',apOutlineColor:'outlineColor',apRingColor:'ringColor',apFillColor:'fillColor',apStrokeColor:'strokeColor',apRingIn:'ringInner',apRingOut:'ringOuter'};
 function renderAnnoParams(){ const panel=$('annoParams'); if(!panel)return; const a=anno.sel;
   const drawTools=['arrow','arrowc','arrow3d','darrow','dribble','run','circle','zone','mur','spot','proj','text','ghost','zoom','field','offside'];
   const type=a?a.type:(drawTools.includes(anno.tool)?anno.tool:null);
@@ -5698,6 +5698,11 @@ function renderAnnoParams(){ const panel=$('annoParams'); if(!panel)return; cons
   } else {
     h+=col('apColor',(type==='spot'?'Couleur extérieure':type==='proj'?'Couleur du faisceau':type==='mur'?'Couleur du mur':(type==='zone'||type==='circle')?'Couleur du contour':'Couleur'),(t.color||'#FFC400'));
     if(type==='spot'){ h+=col('apColor2','Couleur intérieure',(t.color2||'#ffffff')); h+=slc('apRStyle','Style d\'anneau',RING_STYLES,(t.rstyle||'reticle')); h+=chk('apSpin','Animé pendant le clip',(t.spin!==false)); }
+    if(['line','mur','poly','proj'].includes(type)) h+=slc('apRStyle','Style d\'anneau',RING_STYLES,(t.rstyle||'reticle'));
+    if(['spot','line','mur','poly','proj'].includes(type)) h+=chk('apRDbl','2 anneaux (double)',!!t.ringDouble);
+    if(GRAD_TYPES.includes(type)&&anno.sel){ h+=gradBarHTML(anno.sel,'apGrad'); }
+    if(type==='arrow3d'&&anno.sel){ h+=r3HTML(anno.sel,'apR3',true); }
+    if(type==='poly'){ h+=col('apRingColor','Anneau extérieur',(t.ringColor||t.color||'#FFC400')); h+=col('apColor2','Anneau intérieur',(t.color2||'#ffffff')); h+=slc('apFill','Remplissage',[['raye','Rayé'],['plein','Plein']],(t.fill||'raye')); }
     h+=sld('apW',(type==='zone'?'Épaisseur bord':'Épaisseur'),0.4,3,0.1,(t.w||1));
     if(['arrow','arrowc','arrow3d','darrow','dribble','run'].includes(type)){ h+=col('apUnder','Sous-couche',(t.underColor||'#000000')); h+=sld('apHead','Taille pointe',0.4,3,0.1,(t.head||1)); h+='<div class="arow" style="flex-direction:column;align-items:flex-start;gap:2px"><label>Style de trait</label>'+dashRowHTML(t.dashStyle||(t.dash?'tirets':'plein'))+'</div>'; h+=col('apOutlineColor','Couleur contour',(t.outlineColor||'#000000')); h+=sld('apOutlineW','Contour (0 = aucun)',0,1,0.05,(t.outlineW!=null?t.outlineW:0)); h+=chk('apMeasure','Afficher distance (m)',(t.measure===true)); }
     if(type==='proj'){ h+=col('apRingIn','Couleur anneau intérieur',(t.ringInner||t.color||'#FFC400')); h+=col('apRingOut','Couleur anneau extérieur',(t.ringOuter||t.color||'#FFC400')); h+=sld('apBeamTop','Largeur du haut',0.1,1.5,0.05,(t.beamTop!=null?t.beamTop:0.6)); h+=sld('apBeamOp','Opacité faisceau',0.3,2.2,0.05,(t.beamOp!=null?t.beamOp:1.35)); }
@@ -5723,7 +5728,7 @@ function renderAnnoParams(){ const panel=$('annoParams'); if(!panel)return; cons
   bindR('apColor','color'); bindR('apColor2','color2'); bindR('apW','w',1); bindR('apHead','head',1); bindR('apOp','op',1);
   bindR('apOutlineColor','outlineColor'); bindR('apOutlineW','outlineW',1); bindR('apBeamTop','beamTop',1); bindR('apBeamOp','beamOp',1);
   bindR('apFsize','fontSize',1); bindR('apBgColor','bgColor'); bindR('apBgAlpha','bgAlpha',1); bindR('apRot','rot',1); bindR('apTilt','tilt',1);
-  bindS('apFont','fontFamily'); bindS('apBgShape','bgShape'); bindS('apFill','fill'); bindS('apBorder','border'); bindS('apRStyle','rstyle'); bindC('apSpin','spin'); bindC('apWave','wave'); bindC('apGrad','grad');
+  bindS('apFont','fontFamily'); bindS('apBgShape','bgShape'); bindS('apFill','fill'); bindS('apBorder','border'); bindS('apRStyle','rstyle'); bindC('apRDbl','ringDouble'); gradBarWire('apGrad',()=>anno.sel,col=>{ try{save();}catch(_){} try{redrawAnno();}catch(_){} if(col)try{renderAnnoParams();}catch(_){} }); r3Wire('apR3',()=>anno.sel,rb=>{ try{save();}catch(_){} try{redrawAnno();}catch(_){} if(rb)try{renderAnnoParams();}catch(_){} }); bindC('apSpin','spin'); bindC('apWave','wave'); bindC('apGrad','grad');
   bindS('apAppear','appearMode'); bindS('apDisap','disappearMode'); bindR('apAppearDur','appearDur',1); bindR('apDisapDur','disappearDur',1);
   { const _as=$('apArrowStyle'); if(_as)_as.onchange=()=>setP('arrowDash', _as.value==='tirets'); }
   document.querySelectorAll('#annoParams .dashbtn').forEach(b=>b.onclick=()=>{ t.dashStyle=b.dataset.ds; t.dash=(b.dataset.ds!=='plein'); if(a){save();redrawAnno();} renderAnnoParams(); });
@@ -5781,7 +5786,7 @@ $('annoCancel').onclick=()=>{ annoDropIfEmpty(); anno.lineBuf=null; anno.drawing
   else { renderFreezes(); renderTimeline(); } anno.fz=null; };
 function cvPos(ev){ const r=cv.getBoundingClientRect(); return {x:(ev.clientX-r.left)/r.width, y:(ev.clientY-r.top)/r.height}; }
 cv.addEventListener('mousedown',ev=>{ const p=cvPos(ev);
-  if(anno.tool==='line'||anno.tool==='mur'){ if(!anno.lineBuf){anno.lineBuf=[]; anno._lbTool=anno.tool;} anno.lineBuf.push([p.x,p.y]); anno.sel=null; redrawAnno(true); return; }
+  if(anno.tool==='line'||anno.tool==='mur'||anno.tool==='poly'){ if(!anno.lineBuf){anno.lineBuf=[]; anno._lbTool=anno.tool;} anno.lineBuf.push([p.x,p.y]); anno.sel=null; redrawAnno(true); return; }
   if(anno.tool==='select'){
     if(anno.sel&&isEditable(anno.sel)){ const h=handleAt(anno.sel,p); if(h){ anno.drag={a:anno.sel,h}; return; } }
     for(let i=anno.fz.annotations.length-1;i>=0;i--){ const a=anno.fz.annotations[i]; if(isEditable(a)&&hitShape(a,p)){ anno.sel=a; if(a.type==='text'||a.type==='num'||a.type==='ptext')anno.drag={a,h:'pos'}; else if(a.type==='zoom')anno.drag={a,h:'move',lx:p.x,ly:p.y}; redrawAnno(); renderAnnoParams(); return; } }
@@ -5857,8 +5862,11 @@ cv.addEventListener('dblclick',ev=>{ if(anno.lineBuf){ commitLine(); resetToSel(
 function redrawAnno(withTmp){ if(!anno.img)return; ctx.clearRect(0,0,cv.width,cv.height); ctx.drawImage(anno.img,0,0,cv.width,cv.height);
   const _cs=anno.curState||1;
   window._curFieldH=fieldHi2f(anno.fz.annotations); window._curFieldHf2i=fieldHf2i(anno.fz.annotations);
+  window._r3Cal=_fzCalib(anno.fz);
   anno.fz.annotations.concat(withTmp&&anno.drawing?[anno.drawing]:[]).forEach(a=>{ if(a!==anno.drawing && (a.st||1)!==_cs && a.type!=='field') return; drawShape(ctx,cv.width,cv.height,a); });
-  if(anno.lineBuf&&anno.lineBuf.length) drawShape(ctx,cv.width,cv.height, anno._lbTool==='mur'?{type:'mur',pts:anno.lineBuf,x1:anno.lineBuf[0][0],y1:anno.lineBuf[0][1],x2:anno.lineBuf[anno.lineBuf.length-1][0],y2:anno.lineBuf[anno.lineBuf.length-1][1],color:anno.color,w:anno.w,op:anno.op,wallH:0.11,fillA:0.3,strokeA:0.9}:{type:'line',pts:anno.lineBuf,color:anno.color,w:anno.w,op:anno.op});
+  window._r3Cal=null;
+  if(anno.lineBuf&&anno.lineBuf.length&&anno._lbTool==='poly') drawShape(ctx,cv.width,cv.height,{type:'poly',pts:anno.lineBuf,color:anno.color,w:anno.w,op:anno.op,fill:'raye',fillA:0.28,strokeA:0.9,ring:true,ringColor:anno.color,color2:'#ffffff'});
+  else if(anno.lineBuf&&anno.lineBuf.length) drawShape(ctx,cv.width,cv.height, anno._lbTool==='mur'?{type:'mur',pts:anno.lineBuf,x1:anno.lineBuf[0][0],y1:anno.lineBuf[0][1],x2:anno.lineBuf[anno.lineBuf.length-1][0],y2:anno.lineBuf[anno.lineBuf.length-1][1],color:anno.color,w:anno.w,op:anno.op,wallH:0.11,fillA:0.3,strokeA:0.9}:{type:'line',pts:anno.lineBuf,color:anno.color,w:anno.w,op:anno.op});
   if(anno.sel&&anno.fz.annotations.indexOf(anno.sel)>=0) drawHandles(anno.sel);
   // Ghost / prévisualisation de flèche (semi-transparente, blanche à contour noir)
   if(anno._mouse && TWOCLICK.includes(anno.tool)){
@@ -6275,10 +6283,23 @@ function perspMatrix(ba,f){
   const mul=(A,B)=>[A[0]*B[0]+A[1]*B[2], A[0]*B[1]+A[1]*B[3], A[2]*B[0]+A[3]*B[2], A[2]*B[1]+A[3]*B[3]];
   return mul(mul(R(ba),ml),R(-ba)); // [m00,m01,m10,m11]
 }
-const RING_STYLES=[['reticle','Réticule'],['glow','Néon'],['target','Cible'],['radar','Radar'],['scan','Scanner'],['orbit','Orbite'],['comet','Comète'],['double','Double'],['pulse','Pulsation'],['flat','Plein doux']];
+const RING_STYLES=[['reticle','Réticule'],['quad','Quartiers'],['glow','Néon'],['target','Cible'],['radar','Radar'],['orbit','Orbite'],['pulse','Pulsation'],['scan','Scanner'],['flat','Plein doux']];   // s79 : Comète et Double retirés (Double -> option « 2 anneaux » sur tous les styles)
 function ringAnimated(a){ if(!a)return false; if(a.type==='vision') return a.wave!==false; if(a.type==='spot') return a.spin!==false && !['glow','flat'].includes(a.rstyle||'reticle'); return ['line','mur','proj'].includes(a.type) && a.spin!==false; }
 function ringTime(a){ return (a&&a.spin===false)?0:((typeof performance!=='undefined'?performance.now():Date.now())/1000); }
-function drawRing(c,x,y,rx,ry,col,inner,style,t){
+/* s79 : anneau QUARTIERS (façon FIFA / LiveTag) : rond coupé en 4 qui tourne lentement autour du joueur.
+   dbl = 2 anneaux (le 2e, plus petit, de la couleur intérieure, tourne dans l'autre sens) — valable pour TOUS les styles. */
+function _ringQuad(c,x,y,rx,ry,col,inner,t,dbl){ c.save(); c.translate(x,y); c.scale(1,Math.max(0.08,ry/rx)); const R=rx, spin=t*0.55;
+  const sh=c.createRadialGradient(0,0,R*0.4,0,0,R*1.12); sh.addColorStop(0,'rgba(0,0,0,0)'); sh.addColorStop(0.75,'rgba(0,0,0,.22)'); sh.addColorStop(1,'rgba(0,0,0,0)'); c.fillStyle=sh; c.beginPath(); c.arc(0,0,R*1.12,0,7); c.fill();
+  const quarters=(rad,w,colr,edge,rot)=>{ const span=Math.PI*2/4, gap=span*0.2; c.save(); c.rotate(rot); c.lineCap='butt';
+    for(let i=0;i<4;i++){ const a0=i*span+gap/2, a1=a0+span-gap; c.beginPath(); c.arc(0,0,rad,a0,a1); c.lineWidth=w; c.strokeStyle=hexA(colr,.97); c.shadowColor=colr; c.shadowBlur=w*0.6; c.stroke(); c.shadowBlur=0;
+      if(edge){ c.beginPath(); c.arc(0,0,rad-w*0.5,a0,a1); c.lineWidth=Math.max(1,w*0.22); c.strokeStyle=hexA(edge,.95); c.stroke(); } }
+    c.restore(); };
+  quarters(R*0.82,R*0.24,col,inner,spin);
+  if(dbl)quarters(R*0.5,R*0.16,inner,col,-spin*1.35);
+  c.restore(); }
+function drawRing(c,x,y,rx,ry,col,inner,style,t,dbl){ if(style==='quad'){ _ringQuad(c,x,y,rx,ry,col,inner,t||0,dbl); return; }
+  _drawRing0(c,x,y,rx,ry,col,inner,style,t); if(dbl){ _drawRing0(c,x,y,rx*0.6,ry*0.6,inner,col,style,-(t||0)*1.3); } }
+function _drawRing0(c,x,y,rx,ry,col,inner,style,t){
   c.save(); c.translate(x,y); c.scale(1, Math.max(0.08,ry/rx)); const R=rx; const spin=t*1.5;
   const sh=c.createRadialGradient(0,0,R*0.5,0,0,R*1.14); sh.addColorStop(0,'rgba(0,0,0,0)'); sh.addColorStop(0.72,'rgba(0,0,0,.18)'); sh.addColorStop(1,'rgba(0,0,0,0)'); c.fillStyle=sh; c.beginPath(); c.arc(0,0,R*1.14,0,7); c.fill();
   c.lineCap='round'; c.lineJoin='round';
@@ -6420,7 +6441,138 @@ function _ghostErase(c,W,H,cx,cy,rx,ry,al){ const ew=rx*2, eh=ry*2; if(ew<2||eh<
 function _hasGhostAt(aa,ts,c){ try{ if(!aa||!aa.aiAnnos)return false; const gs=aa.aiAnnos.filter(an=>an&&an.type==='ghost'); if(!gs.length)return false; let _pv;
     if(c&&c.kind==='analytic'){ _pv=ts-((aa.in)||0); if(aa.aiFreezes)aa.aiFreezes.forEach(f=>{ if(f.t<=ts+0.02)_pv+=(f.dur||3); }); } else { try{ _pv=(typeof tagPhV==='function')?tagPhV(aa,ts):ts; }catch(e){ _pv=ts; } }
     return gs.some(an=>{ try{ return annoVis2(aa,an,ts,_pv); }catch(e){ return true; } }); }catch(e){ return false; } }
+/* ===== s80 : DÉGRADÉ DE COULEUR (façon « Remplissage gradient » de LiveTag) =====
+   Sur flèches, ligne, mur, polygone, trace, hors-jeu : la couleur de DÉPART (gradCol) au début du trait se fond
+   dans la couleur du dessin vers la fin. gradPos (0..1) = où la couleur de départ a fini de se fondre.
+   Méthode : le dessin est fait normalement, puis refait dans la couleur de départ sur un calque masqué par un
+   dégradé de transparence le long du trait -> marche pour TOUS les dessins sans toucher à leur code. */
+const GRAD_TYPES=['arrow','arrowc','arrow3d','darrow','dribble','run','dash','line','mur','poly','trace','offside'];
+let _gradCv=null;
+function _gradEnds(a,W,H){ try{
+  if(a.type==='offside'){ const Hf=window._curFieldHf2i; if(Hf){ const fx=(a.fx!=null?a.fx:52.5), A=applyH(Hf,fx,0), B=applyH(Hf,fx,68); return [A[0]*W,A[1]*H,B[0]*W,B[1]*H]; } return [W/2,0,W/2,H]; }
+  if(a.pts&&a.pts.length>=2){ const p=a.pts[0], q=a.pts[a.pts.length-1]; if(a.type==='poly'){ let x0=1,y0=1,x1=0,y1=0; a.pts.forEach(r=>{ x0=Math.min(x0,r[0]); y0=Math.min(y0,r[1]); x1=Math.max(x1,r[0]); y1=Math.max(y1,r[1]); }); return [x0*W,(y0+y1)/2*H,x1*W,(y0+y1)/2*H]; } return [p[0]*W,p[1]*H,q[0]*W,q[1]*H]; }
+  if(a.x1!=null&&a.x2!=null)return [a.x1*W,a.y1*H,a.x2*W,a.y2*H];
+}catch(e){} return null; }
+// dessine fn(couleur) deux fois : normal, puis couleur de départ masquée par le dégradé
+function _gradPass(c,a,ends,draw){ const can=c.canvas; if(!can||!ends){ draw(null); return; }
+  if(!_gradCv)_gradCv=document.createElement('canvas'); if(_gradCv.width!==can.width)_gradCv.width=can.width; if(_gradCv.height!==can.height)_gradCv.height=can.height;
+  const o=_gradCv.getContext('2d'); o.setTransform(1,0,0,1,0,0); o.clearRect(0,0,_gradCv.width,_gradCv.height); let M=null; try{ M=c.getTransform(); }catch(e){}
+  const sA=window._drawAlpha, sS=window._arrowSeg; draw(null);
+  window._drawAlpha=sA; window._arrowSeg=sS; if(M)o.setTransform(M); o.globalAlpha=c.globalAlpha; draw(o);
+  const [x0,y0,x1,y1]=ends; if(Math.hypot(x1-x0,y1-y0)<2)return; const _pp=_gradP(a), p1=_pp[0], p2=Math.max(_pp[1],p1+0.001);
+  o.save(); o.globalAlpha=1; o.globalCompositeOperation='destination-in'; const g=o.createLinearGradient(x0,y0,x1,y1); g.addColorStop(0,'rgba(0,0,0,1)'); g.addColorStop(Math.min(1,p1),'rgba(0,0,0,1)'); g.addColorStop(Math.min(1,p2),'rgba(0,0,0,0)'); if(p2<1)g.addColorStop(1,'rgba(0,0,0,0)');
+  o.fillStyle=g; o.setTransform(1,0,0,1,0,0); o.fillRect(0,0,_gradCv.width,_gradCv.height); o.restore();
+  c.save(); try{ c.setTransform(1,0,0,1,0,0); }catch(e){} c.globalAlpha=1; c.globalCompositeOperation='source-over'; c.drawImage(_gradCv,0,0); c.restore(); }
+function _gradCopy(a){ const b=Object.assign({},a); b.color=a.gradCol; b.measure=false; b.hud=false; b.label=null; return b; }
+// réglages (Suivi IA) : case + couleur de départ + curseur de position
+function gradUIHTML(a){ return '<div class="arow"><label>🌈 Dégradé</label><input type="checkbox" id="awGradOn" '+(a.gradOn?'checked':'')+'></div>'+colBtnHTML('awGradCol','Couleur de départ',a.gradCol||'#ffffff','gradCol')+'<div class="arow"><label>Position du dégradé</label><input type="range" id="awGradPos" min="0.05" max="1" step="0.05" value="'+(a.gradPos!=null?a.gradPos:0.7)+'"></div>'; }
+function gradUIWire(a){ const g=id=>document.getElementById(id), rd=()=>{ save(); try{aiwinDraw();}catch(_){} };
+  const on=g('awGradOn'); if(on)on.onchange=e=>{ a.gradOn=e.target.checked; if(a.gradOn&&!a.gradCol)a.gradCol='#ffffff'; rd(); };
+  const ps=g('awGradPos'); if(ps)ps.oninput=e=>{ a.gradPos=+e.target.value; rd(); }; }
+function _gradTrail(c,an,ps,W,H,draw){ if(!an.gradOn||!an.gradCol||!ps||ps.length<2){ draw(an); return; } const p=ps[0], q=ps[ps.length-1]; _gradPass(c,an,[p.x*W,p.y*H,q.x*W,q.y*H],o=>{ if(!o)draw(an,c); else draw(_gradCopy(an),o); }); }
+/* ===== s81 : BARRE DE DÉGRADÉ façon LiveTag — une case + une barre avec 2 boutons ronds =====
+   Bouton gauche = couleur de départ (gradCol), bouton droit = couleur du dessin (color). Clic sur un bouton : palette.
+   Glisser un bouton : où la couleur commence / finit de changer (gradP1 / gradP2, de 0 à 1 = tout le trait). */
+function _gradP(a){ let p1=a.gradP1, p2=a.gradP2; if(p1==null||p2==null){ const gp=(a.gradPos!=null?a.gradPos:0.7); p1=gp*0.25; p2=gp; } p1=Math.max(0,Math.min(1,p1)); p2=Math.max(p1,Math.min(1,p2)); return [p1,p2]; }
+function gradBarHTML(a,pfx){ const [p1,p2]=_gradP(a), c1=a.gradCol||'#ffffff', c2=a.color||'#ffffff';
+  return '<div class="arow"><label>🌈 Dégradé</label><input type="checkbox" id="'+pfx+'On" '+(a.gradOn?'checked':'')+'></div>'
+   +'<div id="'+pfx+'Bar" style="position:relative;height:26px;margin:2px 10px 10px;border-radius:6px;border:1px solid rgba(255,255,255,.18);opacity:'+(a.gradOn?1:0.35)+';background:linear-gradient(to right,'+c1+' '+(p1*100)+'%,'+c2+' '+(p2*100)+'%)">'
+   +'<span data-gh="1" title="Couleur de départ (clic) — glisse pour régler" style="position:absolute;top:50%;left:'+(p1*100)+'%;width:18px;height:18px;margin:-9px 0 0 -9px;border-radius:50%;background:'+c1+';border:2px solid #fff;box-shadow:0 0 0 1px #000,0 2px 6px #000a;cursor:grab"></span>'
+   +'<span data-gh="2" title="Couleur de fin (clic) — glisse pour régler" style="position:absolute;top:50%;left:'+(p2*100)+'%;width:18px;height:18px;margin:-9px 0 0 -9px;border-radius:50%;background:'+c2+';border:2px solid #fff;box-shadow:0 0 0 1px #000,0 2px 6px #000a;cursor:grab"></span></div>'; }
+function gradBarWire(pfx,getObj,onChange){ const on=document.getElementById(pfx+'On'), bar=document.getElementById(pfx+'Bar'); if(!bar)return;
+  const paint=()=>{ const a=getObj(); if(!a)return; const [p1,p2]=_gradP(a), c1=a.gradCol||'#ffffff', c2=a.color||'#ffffff'; bar.style.background='linear-gradient(to right,'+c1+' '+(p1*100)+'%,'+c2+' '+(p2*100)+'%)'; bar.style.opacity=a.gradOn?1:0.35;
+    const h1=bar.querySelector('[data-gh="1"]'), h2=bar.querySelector('[data-gh="2"]'); h1.style.left=(p1*100)+'%'; h1.style.background=c1; h2.style.left=(p2*100)+'%'; h2.style.background=c2; };
+  if(on)on.onchange=e=>{ const a=getObj(); if(!a)return; a.gradOn=e.target.checked; if(a.gradOn&&!a.gradCol)a.gradCol='#ffffff'; if(a.gradP1==null){ const p=_gradP(a); a.gradP1=p[0]; a.gradP2=p[1]; } paint(); onChange(); };
+  bar.querySelectorAll('[data-gh]').forEach(hd=>{ hd.onmousedown=ev=>{ ev.preventDefault(); ev.stopPropagation(); const a=getObj(); if(!a)return; const k=hd.dataset.gh, r=bar.getBoundingClientRect(), x0=ev.clientX; let moved=false;
+      if(a.gradP1==null){ const p=_gradP(a); a.gradP1=p[0]; a.gradP2=p[1]; } if(!a.gradOn){ a.gradOn=true; if(!a.gradCol)a.gradCol='#ffffff'; if(on)on.checked=true; }
+      const mv=e=>{ if(Math.abs(e.clientX-x0)>3)moved=true; if(!moved)return; const v=Math.max(0,Math.min(1,(e.clientX-r.left)/r.width)); if(k==='1')a.gradP1=Math.min(v,a.gradP2); else a.gradP2=Math.max(v,a.gradP1); paint(); onChange(); };
+      const up=()=>{ document.removeEventListener('mousemove',mv); document.removeEventListener('mouseup',up);
+        if(!moved){ const prop=(k==='1')?'gradCol':'color'; openColorPop(hd,a[prop]||'#ffffff',v=>{ a[prop]=v; paint(); onChange(true); }); } else onChange(); };
+      document.addEventListener('mousemove',mv); document.addEventListener('mouseup',up); }; }); }
+/* ===== FLÈCHE 3D DU SUIVI IA SUR LE TERRAIN : vraie trajectoire en cloche au-dessus de la pelouse =====
+   Les deux bouts sont des points du terrain ; la passe monte au milieu (hauteur en mètres) puis redescend, vue
+   avec la perspective du calibrage -> la pointe suit la direction de la passe, comme sur LiveTag. */
+function _arc3dPts(a,W,H){ const asp=(W&&H)?W/H:16/9; const Hf=window._curFieldHf2i, Hi=window._curFieldH; if(!Hf||!Hi||a.x1==null||a.x2==null)return null;
+  const A=applyH(Hi,a.x1,a.y1), B=applyH(Hi,a.x2,a.y2); if(!A||!B||!isFinite(A[0])||!isFinite(B[0]))return null; const L=Math.hypot(B[0]-A[0],B[1]-A[1]); if(L<0.5)return null;
+  const Hm=(a.h3d!=null&&a.h3d>0)?a.h3d:Math.max(1.5,Math.min(14,L*0.22)); const out=[];
+  for(let i=0;i<=40;i++){ const s=i/40, gx=A[0]+(B[0]-A[0])*s, gy=A[1]+(B[1]-A[1])*s, z=4*Hm*s*(1-s); const g=applyH(Hf,gx,gy), ex=applyH(Hf,gx+1,gy), ey=applyH(Hf,gx,gy+1);
+    // hauteur vue à l'écran : environ 1 m = la plus grande des deux échelles du terrain à cet endroit (en hauteur d'image)
+    const ppmY=Math.max(Math.hypot((ex[0]-g[0])*asp,ex[1]-g[1]),Math.hypot((ey[0]-g[0])*asp,ey[1]-g[1]))*0.9; out.push([g[0],g[1]-z*ppmY]); }
+  return out; }
+
+// réglages Suivi IA (remplacent la version précédente) : barre de dégradé + hauteur de la passe 3D
+function gradUIHTML(a){ let h=gradBarHTML(a,'awGrad'); if(a.type==='arrow3d'&&a.arc3d) h+='<div class="arow"><label>Hauteur de la passe (m)</label><input type="range" id="awH3d" min="0" max="20" step="0.5" value="'+(a.h3d||0)+'"></div><div class="hint" style="margin:-2px 0 6px">0 = automatique (selon la longueur de la passe).</div>'; return h; }
+function gradUIWire(a){ gradBarWire('awGrad',()=>a,col=>{ save(); try{aiwinDraw();}catch(_){} if(col)try{aiwinParams();}catch(_){} });
+  const h3=document.getElementById('awH3d'); if(h3)h3.oninput=e=>{ a.h3d=+e.target.value; save(); try{aiwinDraw();}catch(_){} }; }
+/* ===== s82 : FLÈCHE 3D = VRAIE PASSE EN CLOCHE SUR LE TERRAIN (caméra reconstituée depuis le calibrage) =====
+   La caméra (focale, rotation, position) est retrouvée à partir de l'homographie terrain -> image. La passe est un
+   ruban 3D de A à B qui monte (hauteur en m) puis redescend ; la pointe est posée dans le plan du ruban, donc
+   presque invisible quand la passe part vers le fond ou vers la caméra. Ruban « à plat » par défaut. */
+const _r3Cache={k:'',cam:null};
+function _r3Cam(Hn,W,H){ const k=Hn.join(',')+'|'+W+'x'+H; if(_r3Cache.k===k)return _r3Cache.cam;
+  const cx=W/2,cy=H/2; const P=[Hn[0]*W-cx*Hn[6],Hn[1]*W-cx*Hn[7],Hn[2]*W-cx*Hn[8],Hn[3]*H-cy*Hn[6],Hn[4]*H-cy*Hn[7],Hn[5]*H-cy*Hn[8],Hn[6],Hn[7],Hn[8]];
+  const f2a=-(P[0]*P[1]+P[3]*P[4])/(P[6]*P[7]), f2b=(P[1]*P[1]+P[4]*P[4]-P[0]*P[0]-P[3]*P[3])/(P[6]*P[6]-P[7]*P[7]); const fs=[f2a,f2b].filter(v=>v>0&&isFinite(v)); const f=Math.sqrt(fs.length?fs.reduce((x,y)=>x+y,0)/fs.length:W*W);
+  const col=i=>[P[i]/f,P[3+i]/f,P[6+i]], h1=col(0),h2=col(1),h3=col(2), n=v=>Math.hypot(v[0],v[1],v[2]), lam=2/(n(h1)+n(h2));
+  const r1=h1.map(v=>v*lam), r2=h2.map(v=>v*lam), t=h3.map(v=>v*lam); let r3=[r1[1]*r2[2]-r1[2]*r2[1],r1[2]*r2[0]-r1[0]*r2[2],r1[0]*r2[1]-r1[1]*r2[0]];
+  const prj=(x,y,z,R)=>{ const X0=x*r1[0]+y*r2[0]+z*R[0]+t[0], X1=x*r1[1]+y*r2[1]+z*R[1]+t[1], X2=x*r1[2]+y*r2[2]+z*R[2]+t[2]; if(Math.abs(X2)<1e-9)return null; return [f*X0/X2+cx, f*X1/X2+cy]; };
+  const g=prj(52.5,34,0,r3), u=prj(52.5,34,1,r3); if(g&&u&&u[1]>g[1])r3=r3.map(v=>-v);
+  const cam={f,P:(x,y,z)=>prj(x,y,z,r3)}; if(!isFinite(f))return null; _r3Cache.k=k; _r3Cache.cam=cam; return cam; }
+function _r3Hex(h,a){ try{ const n=parseInt(String(h).replace('#','').slice(0,6),16); return 'rgba('+(n>>16&255)+','+(n>>8&255)+','+(n&255)+','+a+')'; }catch(e){ return 'rgba(255,255,255,'+a+')'; } }
+// dessine la flèche ; renvoie false si pas de calibrage (on retombe alors sur la flèche 3D classique)
+// arrêt sur image : l'image figée n'a pas de calibrage à elle -> on prend celui du clip à l'instant de l'arrêt
+function _fzCalib(f){ try{ if(!f)return null; const real=f._fz||f; if(real.time==null)return null; let act=null;
+  try{ act=((typeof project!=='undefined'&&project&&project.actions)||[]).find(a=>(a.freezes||[]).includes(real)); }catch(e){}
+  if(!act&&typeof sel!=='undefined'&&sel&&(sel.freezes||[]).includes(real))act=sel; if(!act||typeof _calibInterp!=='function')return null;
+  const v=_calibInterp(act,real.time); return (v&&v.Hf2i&&v.Hi2f)?{Hf:v.Hf2i,Hi:v.Hi2f}:null; }catch(e){ return null; } }
+function drawArc3dRibbon(c,W,H,a){ let Hf=window._curFieldHf2i, Hi=window._curFieldH; if((!Hf||!Hi)&&window._r3Cal){ Hf=window._r3Cal.Hf; Hi=window._r3Cal.Hi; } if(!Hf||!Hi||a.x1==null||a.x2==null)return false;
+  const A=applyH(Hi,a.x1,a.y1), B=applyH(Hi,a.x2,a.y2); if(!A||!B||!isFinite(A[0])||!isFinite(B[0])||!isFinite(A[1])||!isFinite(B[1]))return false;
+  const L=Math.hypot(B[0]-A[0],B[1]-A[1]); if(L<0.5)return false; const cam=_r3Cam(Hf,W,H); if(!cam)return false;
+  const RA=(window._drawAlpha!=null)?window._drawAlpha:1; window._drawAlpha=null; if(RA<=0.001)return true;
+  const Pp=(x,y,z)=>cam.P(x,y,z); const dx=(B[0]-A[0])/L, dy=(B[1]-A[1])/L, lx=-dy, ly=dx;
+  const Hm=(a.h3d!=null&&a.h3d>0)?a.h3d:Math.max(1.5,Math.min(14,L*0.22)), w=0.45*(a.w||1), headW=w*2.6;
+  const C=s=>[A[0]+(B[0]-A[0])*s, A[1]+(B[1]-A[1])*s, 4*Hm*s*(1-s)];
+  const N=80, pts=[]; let acc=0, prev=null; for(let i=0;i<=N;i++){ const q=C(i/N); if(prev)acc+=Math.hypot(q[0]-prev[0],q[1]-prev[1],q[2]-prev[2]); pts.push({q,acc}); prev=q; }
+  const tot=acc, headL=Math.min(tot*0.4,2.4*(a.head||1)); let sEnd=pts.findIndex(o=>o.acc>=tot-headL); if(sEnd<1)sEnd=1; const shaft=pts.slice(0,sEnd+1);
+  const vert=a.r3Mode==='v'; const Nd=i=>{ if(!vert)return [lx,ly,0]; const p=pts[Math.max(0,i-1)].q, q=pts[Math.min(N,i+1)].q; let T=[q[0]-p[0],q[1]-p[1],q[2]-p[2]]; const m=Math.hypot(T[0],T[1],T[2])||1; T=T.map(v=>v/m); const d=T[2]; const Nv=[-d*T[0],-d*T[1],1-d*T[2]]; const k=Math.hypot(Nv[0],Nv[1],Nv[2])||1; return Nv.map(v=>v/k); };
+  const Lf=[],Rt=[]; let bad=false; shaft.forEach((o,i)=>{ const q=o.q, nn=Nd(i), l=Pp(q[0]+nn[0]*w/2,q[1]+nn[1]*w/2,q[2]+nn[2]*w/2), r=Pp(q[0]-nn[0]*w/2,q[1]-nn[1]*w/2,q[2]-nn[2]*w/2); if(!l||!r)bad=true; else { Lf.push(l); Rt.push(r); } }); if(bad||Lf.length<2)return false;
+  const ie=shaft.length-1, qe=shaft[ie].q, ne=Nd(ie), tip=Pp(B[0],B[1],0.02), hl=Pp(qe[0]+ne[0]*headW/2,qe[1]+ne[1]*headW/2,qe[2]+ne[2]*headW/2), hr=Pp(qe[0]-ne[0]*headW/2,qe[1]-ne[1]*headW/2,qe[2]-ne[2]*headW/2);
+  const a0=Pp(A[0],A[1],0), b0=Pp(B[0],B[1],0); if(!tip||!hl||!hr||!a0||!b0)return false;
+  const col=a.color||'#ffffff'; let fill=col; if(a.gradOn&&a.gradCol&&typeof _gradP==='function'){ const [p1,p2]=_gradP(a); const gr=c.createLinearGradient(a0[0],a0[1],b0[0],b0[1]); gr.addColorStop(0,a.gradCol); gr.addColorStop(Math.min(1,p1),a.gradCol); gr.addColorStop(Math.min(1,Math.max(p2,p1+0.001)),col); if(p2<1)gr.addColorStop(1,col); fill=gr; }
+  const body=()=>{ c.beginPath(); c.moveTo(Lf[0][0],Lf[0][1]); Lf.forEach(p=>c.lineTo(p[0],p[1])); for(let i=Rt.length-1;i>=0;i--)c.lineTo(Rt[i][0],Rt[i][1]); c.closePath(); };
+  const head=()=>{ c.beginPath(); c.moveTo(hl[0],hl[1]); c.lineTo(tip[0],tip[1]); c.lineTo(hr[0],hr[1]); c.closePath(); };
+  c.save(); c.globalAlpha=(a.op==null?1:a.op)*RA; c.lineJoin='round'; c.lineCap='round';
+  if(a.r3Sh!==false){ c.save(); c.globalAlpha*=0.45; c.strokeStyle='rgba(0,0,0,.8)'; c.lineWidth=Math.max(2,W/400)*(a.w||1); c.beginPath(); c.moveTo(a0[0],a0[1]); c.lineTo(b0[0],b0[1]); c.stroke(); c.restore(); }
+  if(a.r3Ul){ c.save(); c.translate(0,Math.max(2,W/500)); c.fillStyle='rgba(0,0,0,.85)'; body(); c.fill(); head(); c.fill(); c.restore(); }
+  if(a.r3Ol){ c.lineWidth=Math.max(1,W/450*((a.outlineW!=null?a.outlineW:0.3)/0.3)); c.strokeStyle=a.outlineColor||'#000'; body(); c.stroke(); head(); c.stroke(); }
+  c.fillStyle=fill; body(); c.fill(); head(); c.fill();
+  // trait central fin : la passe reste lisible même vue par la tranche
+  c.strokeStyle=fill; c.lineWidth=Math.max(1.5,W/700); c.beginPath(); shaft.forEach((o,i)=>{ const p=Pp(o.q[0],o.q[1],o.q[2]); if(p){ i?c.lineTo(p[0],p[1]):c.moveTo(p[0],p[1]); } }); c.lineTo(tip[0],tip[1]); c.stroke();
+  c.restore(); return true; }
+// réglages de la flèche 3D (Suivi IA et arrêt sur image)
+function r3HTML(a,pfx,withToggle){ const ck=(id,l,v)=>'<div class="arow"><label>'+l+'</label><input type="checkbox" id="'+pfx+id+'" '+(v?'checked':'')+'></div>';
+  let h=''; if(withToggle) h+=ck('On','⚽ Passe en cloche sur le terrain',a.arc3d!==false);
+  h+='<div class="arow"><label>Ruban</label><select id="'+pfx+'Mode"><option value="f" '+(a.r3Mode!=='v'?'selected':'')+'>À plat</option><option value="v" '+(a.r3Mode==='v'?'selected':'')+'>Vertical (comme LiveTag)</option></select></div>'
+   +'<div class="arow"><label>Hauteur de la passe (m)</label><input type="range" id="'+pfx+'H" min="0" max="20" step="0.5" value="'+(a.h3d||0)+'"></div><div class="hint" style="margin:-2px 0 6px">0 = automatique (selon la longueur de la passe).</div>'
+   +ck('Sh','Ombre au sol',a.r3Sh!==false)+ck('Ol','Contour noir',!!a.r3Ol)+ck('Ul','Sous-couche (bord du dessous)',!!a.r3Ul)
+   +'<div class="hint" style="margin:-2px 0 6px">Il faut que l\'image soit calibrée ; sinon la flèche 3D classique est utilisée.</div>';
+  return h; }
+function r3Wire(pfx,getObj,onChange){ const g=id=>document.getElementById(pfx+id), set=(k,v,rebuild)=>{ const a=getObj(); if(!a)return; a[k]=v; onChange(rebuild); };
+  const on=g('On'); if(on)on.onchange=e=>set('arc3d',e.target.checked,true);
+  const m=g('Mode'); if(m)m.onchange=e=>set('r3Mode',e.target.value);
+  const h=g('H'); if(h)h.oninput=e=>set('h3d',+e.target.value);
+  [['Sh','r3Sh'],['Ol','r3Ol'],['Ul','r3Ul']].forEach(([id,k])=>{ const e=g(id); if(e)e.onchange=ev=>set(k,ev.target.checked); }); }
+// réglages Suivi IA (remplacent la version précédente)
+function gradUIHTML(a){ let h=gradBarHTML(a,'awGrad'); if(a.type==='arrow3d'&&a.arc3d!==false) h+=r3HTML(a,'awR3',false); return h; }
+function gradUIWire(a){ gradBarWire('awGrad',()=>a,col=>{ save(); try{aiwinDraw();}catch(_){} if(col)try{aiwinParams();}catch(_){} });
+  r3Wire('awR3',()=>a,()=>{ save(); try{aiwinDraw();}catch(_){} }); }
 function drawShape(c,W,H,a){
+  if(a&&a.type==='arrow3d'&&a.arc3d!==false&&!c.__grad){ try{ if(drawArc3dRibbon(c,W,H,a))return; }catch(e){ try{console.warn('arc3',e);}catch(_){} } }
+  if(a&&a.type==='arrow3d'&&a.arc3d){ const P=_arc3dPts(a,W,H); if(P){ // ombre au sol (ligne droite entre les 2 points), puis la cloche
+      const lw=Math.max(2.5,W/240)*(a.w||1); c.save(); c.globalAlpha=(a.op==null?1:a.op)*0.45*((window._drawAlpha!=null)?window._drawAlpha:1); c.lineCap='round'; c.lineWidth=lw*0.9; c.strokeStyle='rgba(0,0,0,.75)'; c.beginPath(); c.moveTo(a.x1*W,a.y1*H); c.lineTo(a.x2*W,a.y2*H); c.stroke(); c.restore();
+      a=Object.assign({},a,{type:'dribble',pts:P,arc3d:false}); } }
+  if(!a||!a.gradOn||!a.gradCol||!GRAD_TYPES.includes(a.type)||c.__grad)return _drawShape0(c,W,H,a);
+  _gradPass(c,a,_gradEnds(a,W,H),o=>{ if(!o)_drawShape0(c,W,H,a); else { o.__grad=1; try{ _drawShape0(o,W,H,_gradCopy(a)); }finally{ o.__grad=0; } } }); }
+function _drawShape0(c,W,H,a){
   // DIFFÉRÉ : facteur d'opacité posé par followShape/showOvl (_drawAlpha). 1 par défaut -> aucun changement.
   const _RA=(typeof window!=='undefined'&&window._drawAlpha!=null)?window._drawAlpha:1; if(typeof window!=='undefined')window._drawAlpha=null; if(_RA<=0.001)return;
   if(a.type==='num'){ c.save(); c.globalAlpha=(a.op==null?1:a.op)*_RA; const r=Math.max(10,W/70)*(a.fs||1); drawNum(c,(a.x!=null?a.x:0.5)*W,(a.y!=null?a.y:0.5)*H,r,a); c.restore(); return; }
@@ -6495,7 +6647,7 @@ function drawShape(c,W,H,a){
         c.restore(); }
       if(sa>0) layeredStroke(c,quad,Math.max(1.8,lw*0.85),hexA(a.strokeColor||col,sa),hexA(a.underColor||'#000000',sa)); };
     for(let i=0;i<verts.length-1;i++)wallSeg(verts[i],verts[i+1]);
-    { const rrm=Math.max(10,lw*4.6), _tm=ringTime(a); verts.forEach(p=>{ drawRing(c,p[0],p[1],rrm,rrm*0.5,(a.ringColor||col),(a.color2||'#ffffff'),'reticle',_tm); }); }
+    { const rrm=Math.max(10,lw*4.6), _tm=ringTime(a); verts.forEach(p=>{ drawRing(c,p[0],p[1],rrm,rrm*0.5,(a.ringColor||col),(a.color2||'#ffffff'),(a.rstyle||'reticle'),_tm,!!a.ringDouble); }); }
     if(a.measure&&window._curFieldH&&a.pts&&a.pts.length>=2){ for(let i=1;i<a.pts.length;i++){ const A=a.pts[i-1],B=a.pts[i],d=_fieldDist(A[0],A[1],B[0],B[1]); if(isFinite(d))_measTxt(c,(A[0]+B[0])/2*W,(A[1]+B[1])/2*H-hgt-Math.max(10,W/90),d.toFixed(1).replace('.',',')+' m',W); } } }
   else if(a.type==='poly'&&a.space!=='field'){ let raw=(a.pts||[]).map(q=>[q[0]*W,q[1]*H]); if(raw.length<2){ c.restore(); return; } const hull=(raw.length>=3&&!a._keepOrder)?convexHull(raw):raw;   /* s58 : polygone suivi = ordre fixe (se déforme) */ const fa=(a.fillA!=null?a.fillA:0.28), sa=(a.strokeA!=null?a.strokeA:0.9);
     const path=()=>{ c.beginPath(); c.moveTo(hull[0][0],hull[0][1]); for(let i=1;i<hull.length;i++)c.lineTo(hull[i][0],hull[i][1]); c.closePath(); };
@@ -6508,7 +6660,7 @@ function drawShape(c,W,H,a){
       c.save(); c.lineJoin='miter'; c.miterLimit=4; c.lineWidth=tw; c.strokeStyle=hexA(col,sa); path(); c.stroke(); c.restore(); }
     // ANNEAUX aux sommets (comme le mur) : chaque point du polygone (= un joueur quand il est relié) porte un anneau.
     // On les dessine sur les points RÉELS (raw), pas sur l'enveloppe, pour qu'ils restent collés aux joueurs suivis.
-    if(a.ring!==false){ const rrp=Math.max(9,lw*4.2), _tm=ringTime(a); raw.forEach(p=>{ try{ drawRing(c,p[0],p[1],rrp,rrp*0.5,(a.ringColor||col),(a.color2||'#ffffff'),'reticle',_tm); }catch(e){} }); }
+    if(a.ring!==false){ const rrp=Math.max(9,lw*4.2), _tm=ringTime(a); raw.forEach(p=>{ try{ drawRing(c,p[0],p[1],rrp,rrp*0.5,(a.ringColor||col),(a.color2||'#ffffff'),(a.rstyle||'reticle'),_tm,!!a.ringDouble); }catch(e){} }); }
     drawMeasure(c,W,H,a); }
   else if(a.type==='circle'){ const x1=a.x1*W,y1=a.y1*H,x2=a.x2*W,y2=a.y2*H, cx=(x1+x2)/2, cy=(y1+y2)/2, rx=Math.abs(x2-x1)/2, ry=Math.abs(y2-y1)/2, fa=(a.fillA!=null?a.fillA:0.35), sa=(a.strokeA!=null?a.strokeA:0.9);
     const ell=()=>{ c.beginPath(); c.ellipse(cx,cy,rx,ry,0,0,7); }; const _fc=(a.fillColor||col);
@@ -6577,8 +6729,8 @@ function drawShape(c,W,H,a){
     const cg=c.createLinearGradient(x,topY,x,y); cg.addColorStop(0,hexA(col,cA(.6))); cg.addColorStop(0.45,hexA(col,cA(.26))); cg.addColorStop(1,hexA(col,cA(.05)));
     c.fillStyle=cg; c.beginPath(); c.moveTo(x-top,topY); c.lineTo(x+top,topY); c.lineTo(x+rx,y); c.lineTo(x-rx,y); c.closePath(); c.fill();
     c.restore();
-    drawRing(c,x,y,rx,ry,(a.ringOuter||col),(a.ringInner||col),'reticle',ringTime(a)); }
-  else if(a.type==='spot'){ const x=(a.x2!=null?a.x1:a.x)*W, y=(a.x2!=null?a.y1:a.y)*H, rx=Math.max(8, a.x2!=null?Math.hypot((a.x2-a.x1)*W,(a.y2-a.y1)*H):(W/36*(a.w||1))), ry=rx*Math.max(0.12,Math.min(1,(a.head||1)*0.42)), inner=a.color2||'#ffffff'; const _t=(a.spin===false)?0:((typeof performance!=='undefined'?performance.now():Date.now())/1000); drawRing(c,x,y,rx,ry,col,inner,(a.rstyle||'reticle'),_t); }
+    drawRing(c,x,y,rx,ry,(a.ringOuter||col),(a.ringInner||col),(a.rstyle||'reticle'),ringTime(a),!!a.ringDouble); }
+  else if(a.type==='spot'){ const x=(a.x2!=null?a.x1:a.x)*W, y=(a.x2!=null?a.y1:a.y)*H, rx=Math.max(8, a.x2!=null?Math.hypot((a.x2-a.x1)*W,(a.y2-a.y1)*H):(W/36*(a.w||1))), ry=rx*Math.max(0.12,Math.min(1,(a.head||1)*0.42)), inner=a.color2||'#ffffff'; const _t=(a.spin===false)?0:((typeof performance!=='undefined'?performance.now():Date.now())/1000); drawRing(c,x,y,rx,ry,col,inner,(a.rstyle||'reticle'),_t,!!a.ringDouble); }
   else if(a.type==='ruler'||a.type==='cal'){ const x1=a.x1*W,y1=a.y1*H,x2=a.x2*W,y2=a.y2*H, ang=Math.atan2(y2-y1,x2-x1), t=lw*2.2, px=-Math.sin(ang)*t, py=Math.cos(ang)*t;
     glowStroke(()=>{ c.beginPath(); c.moveTo(x1,y1); c.lineTo(x2,y2); }, lw*.8, [lw*1.7,lw*1.4]);
     glowStroke(()=>{ c.beginPath(); c.moveTo(x1-px,y1-py); c.lineTo(x1+px,y1+py); c.moveTo(x2-px,y2-py); c.lineTo(x2+px,y2+py); }, lw*.8);
@@ -6609,7 +6761,7 @@ function drawShape(c,W,H,a){
     if(pts.length>=2){ const build=()=>{ c.beginPath(); c.moveTo(pts[0][0],pts[0][1]); for(let i=1;i<pts.length;i++)c.lineTo(pts[i][0],pts[i][1]); }; const _lw2=Math.max(3,lw*0.92); const _dp=(typeof dashOf==='function')?dashOf(a,_lw2):null; layeredStroke(c,build,_lw2,col,a.underColor||'#000000',undefined,(_dp?_dp.arr:null)); }
     // ANNEAUX réticule aux extrémités (plus gros)
     const rr=Math.max(10,W/50*(a.ringW||1)), ryl=rr*0.5, inner=a.color2||'#ffffff', _rc=(a.ringColor||col), _tl=ringTime(a);
-    pts.forEach(pt=>{ drawRing(c,pt[0],pt[1],rr,ryl,_rc,inner,'reticle',_tl); }); drawMeasure(c,W,H,a); }
+    pts.forEach(pt=>{ drawRing(c,pt[0],pt[1],rr,ryl,_rc,inner,(a.rstyle||'reticle'),_tl,!!a.ringDouble); }); drawMeasure(c,W,H,a); }
   else if(a.type==='text'){ const fs=(a.fontSize||(a.w?a.w*40:40))*(W/1280), ff=a.fontFamily||'Montserrat';
     c.font=(a.bold!==false?'700 ':'')+(a.italic?'italic ':'')+fs+"px '"+ff+"', Arial, sans-serif"; c.textAlign='center'; c.textBaseline='middle';
     const lines=(''+(a.text||'')).split('\n'), lh=fs*1.25; let mw=0; lines.forEach(l=>mw=Math.max(mw,c.measureText(l).width)); const totalH=lines.length*lh, cx=a.x*W, cy=a.y*H;
@@ -6890,7 +7042,7 @@ async function showOvl(f,onClose,ms){ stopOvAnim(); fzEnsureStates(f);
   states.forEach(s=>{ _flds.forEach(f2=>{ if(!s.list.includes(f2)) s.list.push(f2); }); });
   ovAnim={raf:0,cleanup:null,timer:0,closed:false}; let si=0, phaseStart=performance.now();
   function frame(now){ const st=states[si]; if(!st)return; c.clearRect(0,0,W,H); c.drawImage(img,0,0,W,H); let anim=false;
-    window._curFieldH=fieldHi2f(all); window._curFieldHf2i=fieldHf2i(all);
+    window._curFieldH=fieldHi2f(all); window._curFieldHf2i=fieldHf2i(all); window._r3Cal=_fzCalib(f);
     const _el=(now-phaseStart)/1000;
     st.list.forEach(a=>{
       // FLÈCHES : déploiement apparition/disparition (même système que le Suivi IA), basé sur le temps du gel.
@@ -6907,7 +7059,7 @@ async function showOvl(f,onClose,ms){ stopOvAnim(); fzEnsureStates(f);
         if(al<=0.001){ anim=true; return; }   // pas encore apparu -> rien à dessiner pour l'instant
         // _drawAlpha est lu par drawShape (sinon globalAlpha est écrasé en interne -> le fondu serait perdu).
         window._drawAlpha=al; try{ drawShape(c,W,H,a); }catch(e){} window._drawAlpha=null; return; }
-      const dur=(a.anim||0)*1000; let p=dur>0?Math.min(1,(now-phaseStart)/dur):1; if(p<1)anim=true; drawAnimShape(c,off,oc,W,H,a,p); });
+      const dur=(a.anim||0)*1000; let p=dur>0?Math.min(1,(now-phaseStart)/dur):1; if(p<1)anim=true; drawAnimShape(c,off,oc,W,H,a,p); }); window._r3Cal=null;
     if(st.list.some(ringAnimated)) anim=true;
     ovAnim.raf=anim?requestAnimationFrame(frame):0; }
   // Enchaînement AUTOMATIQUE des états (aucune touche à presser), puis fermeture -> la vidéo reprend.
@@ -7354,12 +7506,13 @@ function renderDynPanel(){ const a=aiDyn.action, nt=(a.tracks||[]).length+(a.lin
 }
 function aiDynEnd(){ aiDyn.active=false; if(aiDyn.raf)cancelAnimationFrame(aiDyn.raf); aiDyn.raf=0; aiDyn.pendingLine=null; const cvt=$('trkcv'); if(cvt){ cvt.style.pointerEvents='none'; cvt.style.cursor=''; } const p=document.getElementById('aipanel'); if(p)p.classList.add('hidden'); aiBarHide(); save(); ensureTrkCv(); layoutTrkCv(); drawTracks(vid.currentTime); startTrkLoop(); }
 // ===================== FENÊTRE DÉDIÉE SUIVI IA (catalogue unifié + timeline + params) =====================
-const AIWIN_TOOLS=[['select','🖱'],['correct','✋'],['arrow','➤'],['arrowc','⤴'],['arrow3d','⌒'],['darrow','⇄'],['dribble','〽'],['run','〰'],['line','⎯'],['mur','🧱'],['trace','🐾'],['circle','◯'],['zone','▭'],['spot','◉'],['proj','🔦'],['num','①'],['ptext','🅣'],['speed','🚀'],['offside','⚑'],['rule','📏'],['chrono','⏱'],['tactique','🗺'],['vision','👁'],['ghost','👻'],['zoom','🔍'],['text','T'],['zonef','◳'],['circlef','⊚'],['poly','⬠'],['bdot','⬤'],['cone','🔺'],['disc','🟢'],['ladder','🪜'],['ball','⚽'],['jersey','👕'],['teamA','🅰'],['teamB','🅱'],['shade','🌗'],['plot','🚩'],['minigoal','🥅'],['image','🖼']];
+const AIWIN_TOOLS=[['select','🖱'],['correct','✋'],['arrow','➤'],['arrowc','⤴'],['arrow3d','⌒'],['darrow','⇄'],['dribble','〽'],['run','〰'],['line','⎯'],['mur','🧱'],['trace','🐾'],['circle','◯'],['zone','▭'],['spot','◉'],['proj','🔦'],['num','①'],['ptext','🅣'],['speed','🚀'],['offside','⚑'],['rule','📏'],['chrono','⏱'],['tactique','🗺'],['vision','👁'],['ghost','👻'],['zoom','🔍'],['text','T'],['text3d','🅃'],['zonef','◳'],['circlef','⊚'],['poly','⬠'],['bdot','⬤'],['cone','🔺'],['disc','🟢'],['ladder','🪜'],['ball','⚽'],['jersey','👕'],['teamA','🅰'],['teamB','🅱'],['shade','🌗'],['plot','🚩'],['minigoal','🥅'],['image','🖼']];
 const BOARD_EQUIP_TYPES=['bdot','cone','disc','ladder','ball','jersey','plot','minigoal','image'];
 const boardImgCache={};
 const AIWIN_DIR=['arrow','arrowc','arrow3d','darrow','dribble','run','line','circle','zone','mur'];
 const _IS='stroke="#e6f0ea" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"';
 const ICON_SVG={
+ text3d:'<svg viewBox="0 0 24 24"><path d="M3 17l6-3 12 3-6 3z" stroke="#e6f0ea" stroke-width="1.4" fill="none" stroke-linejoin="round"/><path d="M8 4h9M12.5 4v8" stroke="#e6f0ea" stroke-width="2" stroke-linecap="round"/></svg>',
  tactique:'<svg viewBox="0 0 24 24"><rect x="2.5" y="5" width="19" height="14" rx="2" stroke="#e6f0ea" stroke-width="1.8" fill="none"/><path d="M12 5v14" stroke="#e6f0ea" stroke-width="1.5"/><circle cx="7" cy="10" r="1.6" fill="#e6564e"/><circle cx="8" cy="15" r="1.6" fill="#e6564e"/><circle cx="16" cy="9" r="1.6" fill="#4fa3e0"/><circle cx="17" cy="14.5" r="1.6" fill="#4fa3e0"/></svg>',
  select:'<svg viewBox="0 0 24 24"><path d="M5 3l13 6.5-5.5 1.8L10.5 18z" fill="#e6f0ea"/></svg>',
  image:'<svg viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="14" rx="2.5" '+_IS+'/><circle cx="8.5" cy="10" r="1.7" '+_IS+'/><path d="M4.5 18l5-5 3.3 3.3 3-3 3.7 3.7" '+_IS+'/></svg>',
@@ -7857,10 +8010,140 @@ function drawNetTrail(c,W,H,an,ps,alpha){
     rib(lw/2); c.fillStyle=col; c.fill(); }
   if(an.glow){ const g=c.createRadialGradient(e[0],e[1],0,e[0],e[1],lw*2.4); g.addColorStop(0,'rgba(255,255,255,.85)'); g.addColorStop(0.35,_trA(col,.45)); g.addColorStop(1,_trA(col,0)); c.globalCompositeOperation='lighter'; c.fillStyle=g; c.beginPath(); c.arc(e[0],e[1],lw*2.4,0,7); c.fill(); }
   c.restore(); }
+/* ===== s77 : TEXTE 3D (façon LiveTag) — couché sur le terrain, debout, ou face caméra =====
+   Le texte est posé sur un POINT DU TERRAIN (coordonnées 105 x 68 m grâce au calibrage) : il garde sa place
+   quand la caméra bouge et se déforme avec la perspective. On le déplace en le glissant à la souris.
+   Sert aussi pour l'écriture des zones terrain (centrée dans la zone, lisible, déplaçable). */
+window._t3Rects=window._t3Rects||{};
+const _t3Cache=new Map();
+function _t3Bitmap(sp){ const key=[sp.text,sp.font,sp.bold?1:0,sp.italic?1:0,sp.color,sp.shadow?1:0,sp.bg||'',sp.outline?1:0].join('|'); let o=_t3Cache.get(key); if(o)return o;
+  const FS=128, pad=FS*0.28, cv=document.createElement('canvas'), x=cv.getContext('2d'); const fnt=(sp.italic?'italic ':'')+(sp.bold?'800 ':'600 ')+FS+"px '"+(sp.font||'Montserrat')+"', Arial, sans-serif";
+  x.font=fnt; const lines=String(sp.text||'').split('\n'); const w=Math.max(10,...lines.map(l=>x.measureText(l).width)); cv.width=Math.ceil(w+pad*2); cv.height=Math.ceil(lines.length*FS*1.05+pad*2);
+  x.font=fnt; x.textAlign='center'; x.textBaseline='middle';
+  if(sp.bg){ x.fillStyle=sp.bg; const r=FS*0.18; x.beginPath(); x.moveTo(r,0); x.arcTo(cv.width,0,cv.width,cv.height,r); x.arcTo(cv.width,cv.height,0,cv.height,r); x.arcTo(0,cv.height,0,0,r); x.arcTo(0,0,cv.width,0,r); x.closePath(); x.fill(); }
+  lines.forEach((l,i)=>{ const y=pad+FS*1.05*(i+0.5);
+    if(sp.shadow){ x.save(); x.shadowColor='rgba(0,0,0,.75)'; x.shadowBlur=FS*0.12; x.shadowOffsetX=FS*0.04; x.shadowOffsetY=FS*0.06; x.fillStyle='rgba(0,0,0,.55)'; x.fillText(l,cv.width/2,y); x.restore(); }
+    if(sp.outline){ x.lineWidth=FS*0.09; x.strokeStyle='rgba(0,0,0,.85)'; x.lineJoin='round'; x.strokeText(l,cv.width/2,y); }
+    x.fillStyle=sp.color||'#ffffff'; x.fillText(l,cv.width/2,y); });
+  o={cv:cv,asp:cv.width/cv.height,ph:pad/cv.height}; if(_t3Cache.size>60)_t3Cache.clear(); _t3Cache.set(key,o); return o; }
+// image déformée en perspective : grille de petits triangles (affine par triangle)
+function _t3Warp(c,img,Q){ const iw=img.width, ih=img.height, NX=14, NY=5; const at=(u,v)=>{ const a=Q[0],b=Q[1],cc=Q[2],d=Q[3]; const x0=a[0]+(b[0]-a[0])*u, y0=a[1]+(b[1]-a[1])*u, x1=d[0]+(cc[0]-d[0])*u, y1=d[1]+(cc[1]-d[1])*u; return [x0+(x1-x0)*v,y0+(y1-y0)*v]; };
+  const P=[]; for(let j=0;j<=NY;j++){ P.push([]); for(let i=0;i<=NX;i++)P[j].push(Q.proj?Q.proj(i/NX,j/NY):at(i/NX,j/NY)); }
+  const tri=(s0,s1,s2,d0,d1,d2)=>{ const den=(s1[0]-s0[0])*(s2[1]-s0[1])-(s2[0]-s0[0])*(s1[1]-s0[1]); if(Math.abs(den)<1e-9)return;
+    const A=((d1[0]-d0[0])*(s2[1]-s0[1])-(d2[0]-d0[0])*(s1[1]-s0[1]))/den, Cx=((d2[0]-d0[0])*(s1[0]-s0[0])-(d1[0]-d0[0])*(s2[0]-s0[0]))/den,
+          Bv=((d1[1]-d0[1])*(s2[1]-s0[1])-(d2[1]-d0[1])*(s1[1]-s0[1]))/den, D=((d2[1]-d0[1])*(s1[0]-s0[0])-(d1[1]-d0[1])*(s2[0]-s0[0]))/den,
+          E=d0[0]-A*s0[0]-Cx*s0[1], F=d0[1]-Bv*s0[0]-D*s0[1];
+    c.save(); c.beginPath(); const cx=(d0[0]+d1[0]+d2[0])/3, cy=(d0[1]+d1[1]+d2[1])/3, g=1.06; c.moveTo(cx+(d0[0]-cx)*g,cy+(d0[1]-cy)*g); c.lineTo(cx+(d1[0]-cx)*g,cy+(d1[1]-cy)*g); c.lineTo(cx+(d2[0]-cx)*g,cy+(d2[1]-cy)*g); c.closePath(); c.clip();
+    c.transform(A,Bv,Cx,D,E,F); c.drawImage(img,0,0); c.restore(); };
+  for(let j=0;j<NY;j++)for(let i=0;i<NX;i++){ const u0=i/NX*iw,u1=(i+1)/NX*iw,v0=j/NY*ih,v1=(j+1)/NY*ih; const A=P[j][i],B=P[j][i+1],C=P[j+1][i+1],D=P[j+1][i];
+    tri([u0,v0],[u1,v0],[u1,v1],A,B,C); tri([u0,v0],[u1,v1],[u0,v1],A,C,D); } }
+// direction du terrain qui apparaît HORIZONTALE à l'écran à cet endroit (texte lisible depuis la caméra)
+function _t3Inv(m){ const [a,b,c,d,e,f,g,h,i]=m; const A=e*i-f*h,B=-(d*i-f*g),C=d*h-e*g,det=a*A+b*B+c*C; if(!det)return null; return [A/det,-(b*i-c*h)/det,(b*f-c*e)/det,B/det,(a*i-c*g)/det,-(a*f-c*d)/det,C/det,-(a*h-b*g)/det,(a*e-b*d)/det]; }
+function _t3AutoRot(Hm,fx,fy){ try{ const Hi=_t3Inv(Hm); if(!Hi)return 0; const p=applyH(Hm,fx,fy); const a=applyH(Hi,p[0]-0.01,p[1]), b=applyH(Hi,p[0]+0.01,p[1]); return Math.atan2(b[1]-a[1],b[0]-a[0])*180/Math.PI; }catch(e){ return 0; } }
+// sp = {text,fx,fy,mode:'couche'|'debout'|'camera',size(m),h(m),rot(°),color,font,bold,italic,shadow,outline,bg,op}
+function drawText3D(c,W,H,Hm,sp,rectKey,selected){ if(!sp||!String(sp.text||'').trim())return; const bm=_t3Bitmap(sp); c.save(); c.globalAlpha=(sp.op==null?1:sp.op);
+  let rect=null;
+  if(!Hm||sp.fx==null){ // pas de calibrage : texte 2D à l'écran
+    const x=(sp.ix!=null?sp.ix:0.5)*W, y=(sp.iy!=null?sp.iy:0.5)*H, hpx=Math.max(14,H*0.06*(sp.size||5)/5), wpx=hpx*bm.asp; c.drawImage(bm.cv,x-wpx/2,y-hpx/2,wpx,hpx); rect=[x-wpx/2,y-hpx/2,x+wpx/2,y+hpx/2]; }
+  else { const size=Math.max(0.3,sp.size||5), wm=size*bm.asp, mode=sp.mode||'couche';
+    const base=(mode==='camera'?0:_t3AutoRot(Hm,sp.fx,sp.fy))+(sp.rot||0), r=base*Math.PI/180, ux=Math.cos(r), uy=Math.sin(r), vx=-Math.sin(r), vy=Math.cos(r);
+    const P=(x,y)=>{ const q=applyH(Hm,x,y); return [q[0]*W,q[1]*H]; };
+    if(mode==='couche'){ // à PLAT sur la pelouse : le haut du texte vers le fond du terrain (lisible depuis la caméra)
+      const proj=(u,v)=>{ const du=(u-0.5)*wm, dv=(v-0.5)*size; return P(sp.fx+ux*du+vx*dv, sp.fy+uy*du+vy*dv); };
+      // si le texte apparaît à l'envers (haut du texte vers le bas de l'image) -> on le retourne
+      const top=proj(0.5,0), bot=proj(0.5,1); let flip=top[1]>bot[1]; const pj=flip?((u,v)=>proj(1-u,1-v)):proj;
+      const Q=[pj(0,0),pj(1,0),pj(1,1),pj(0,1)]; Q.proj=pj; _t3Warp(c,bm.cv,Q);
+      const xs=Q.map(q=>q[0]), ys=Q.map(q=>q[1]); rect=[Math.min(...xs),Math.min(...ys),Math.max(...xs),Math.max(...ys)]; }
+    else { const g=P(sp.fx,sp.fy), g2=P(sp.fx+ux,sp.fy+uy), ppm=Math.max(0.5,Math.hypot(g2[0]-g[0],g2[1]-g[1])); const up=(sp.h||0)*ppm;
+      if(mode==='camera'){ // face caméra : toujours droit à l'écran, taille selon la distance
+        const hpx=size*ppm, wpx=hpx*bm.asp, x=g[0], yb=g[1]-up; c.drawImage(bm.cv,x-wpx/2,yb-hpx,wpx,hpx); rect=[x-wpx/2,yb-hpx,x+wpx/2,yb]; }
+      else { // debout : panneau vertical posé au sol, orienté comme le terrain
+        const a=P(sp.fx-ux*wm/2,sp.fy-uy*wm/2), b=P(sp.fx+ux*wm/2,sp.fy+uy*wm/2); let A=a,B=b; if(B[0]<A[0]){ const tmp=A; A=B; B=tmp; } const hpx=size*ppm;
+        const ex=(B[0]-A[0])/bm.cv.width, ey=(B[1]-A[1])/bm.cv.width; c.save(); c.transform(ex,ey,0,hpx/bm.cv.height,A[0],A[1]-up-hpx); c.drawImage(bm.cv,0,0); c.restore();
+        rect=[Math.min(A[0],B[0]),Math.min(A[1],B[1])-up-hpx,Math.max(A[0],B[0]),Math.max(A[1],B[1])-up]; } } }
+  c.restore();
+  if(rect&&rectKey){ window._t3Rects[rectKey]={x0:rect[0]/W,y0:rect[1]/H,x1:rect[2]/W,y1:rect[3]/H};
+    if(selected){ c.save(); c.setLineDash([6,4]); c.strokeStyle='#ffce3a'; c.lineWidth=2; c.strokeRect(rect[0]-3,rect[1]-3,rect[2]-rect[0]+6,rect[3]-rect[1]+6); c.restore(); } } }
+function _t3Spec(an){ return {text:an.text3||'TEXTE',fx:an.fx,fy:an.fy,ix:an.ix,iy:an.iy,mode:an.mode3||'couche',size:an.size3||5,h:an.h3||0,rot:an.rot3||0,color:an.color||'#ffffff',font:an.font3||'Bebas Neue',bold:an.bold3!==false,italic:!!an.italic3,shadow:an.shadow3!==false,outline:!!an.outline3,bg:an.bg3?_t3Rgba(an.bgCol3||'#000000',an.bgA3!=null?an.bgA3:0.55):null,op:an.op}; }
+function _t3Rgba(h,a){ const n=parseInt(String(h).slice(1,7),16)||0; return 'rgba('+(n>>16&255)+','+(n>>8&255)+','+(n&255)+','+a+')'; }
+function drawText3DAnno(c,W,H,an,t,alpha,act){ act=act||((typeof aiwin!=='undefined'&&aiwin&&aiwin.action)||null); const Hm=act?Hf2iAt(act,t):null; if(!an._t3id)an._t3id='t3'+Math.random().toString(36).slice(2,8); const sp=_t3Spec(an); sp.op=(an.op==null?1:an.op)*(alpha==null?1:alpha); drawText3D(c,W,H,Hm,sp,an._t3id,(typeof aiwin!=='undefined'&&aiwin&&aiwin.sel===an&&!aiwin._rendering)); }
+// écriture d'une ZONE terrain : centrée dans la zone (au centre de ses coins), lisible, déplaçable (décalage lofx/lofy)
+function drawZoneLabel3D(c,W,H,an,Hm){ if(!an.label||!an.fp||!an.fp.length||!Hm)return false;
+  let cx=0,cy=0; if(an.type==='circle'&&an.fp.length>=2){ cx=an.fp[0][0]; cy=an.fp[0][1]; } else { an.fp.forEach(p=>{ cx+=p[0]; cy+=p[1]; }); cx/=an.fp.length; cy/=an.fp.length; }
+  let ext=10; try{ const xs=an.fp.map(p=>p[0]), ys=an.fp.map(p=>p[1]); ext=Math.max(4,Math.min(Math.max(...xs)-Math.min(...xs),Math.max(...ys)-Math.min(...ys))||10); }catch(e){}
+  if(!an._t3id)an._t3id='z3'+Math.random().toString(36).slice(2,8);
+  const sp={text:an.label,fx:cx+(an.lofx||0),fy:cy+(an.lofy||0),mode:an.labelMode||'couche',size:ext*0.22*(an.labelSize||1),h:0,rot:(an.labelRot||0)===0?0:an.labelRot,color:an.labelColor||'#ffffff',font:an.labelFont||'Bebas Neue',bold:an.labelBold!==false,italic:!!an.labelItalic,shadow:an.labelShadow!==false,outline:an.labelOutline===true,bg:null,op:(an.op==null?1:an.op)*((window._zoneLblA!=null)?window._zoneLblA:1)};
+  drawText3D(c,W,H,Hm,sp,an._t3id,false); return true; }
+// glisser le texte : déplace SEULEMENT le texte (pas la zone)
+function t3TryDrag(ev,nx,ny,t,toN){ try{ if(!aiwin||aiwin.tool!=='select'||aiwin._fixMode||aiwin._board)return false; const act=aiwin.action; let hit=null;
+    (act.aiAnnos||[]).forEach(an=>{ if(!an||!an._t3id)return; if(an.type!=='text3d'&&!(an.space==='field'&&an.label)&&!(an.type==='poly'&&an.label))return; const r=window._t3Rects[an._t3id]; if(!r)return; if(nx>=r.x0&&nx<=r.x1&&ny>=r.y0&&ny<=r.y1)hit=an; });
+    if(!hit)return false; aiwin.sel=hit; aiwin.selMulti=[hit]; aiwinParams(); renderAiTimeline(); const f0=imgToField(act,nx,ny,t); const isZone=hit.type!=='text3d';
+    const s0=isZone?{x:hit.lofx||0,y:hit.lofy||0}:{x:hit.fx,y:hit.fy,ix:hit.ix,iy:hit.iy};
+    const mv=e=>{ const nn=toN(e.clientX,e.clientY); const f=imgToField(act,nn[0],nn[1],t);
+      if(f&&f0){ const dx=f[0]-f0[0], dy=f[1]-f0[1]; if(isZone){ hit.lofx=+(s0.x+dx).toFixed(2); hit.lofy=+(s0.y+dy).toFixed(2); } else { hit.fx=+(s0.x+dx).toFixed(2); hit.fy=+(s0.y+dy).toFixed(2); } }
+      else if(!isZone){ hit.ix=(s0.ix!=null?s0.ix:nx)+(nn[0]-nx); hit.iy=(s0.iy!=null?s0.iy:ny)+(nn[1]-ny); }
+      try{ aiwinDraw(); }catch(_){} };
+    const up=()=>{ document.removeEventListener('mousemove',mv); document.removeEventListener('mouseup',up); save(); };
+    document.addEventListener('mousemove',mv); document.addEventListener('mouseup',up); ev.preventDefault(); return true; }catch(e){ return false; } }
+// vignettes de police « Ab » (au lieu d'un menu déroulant)
+function fontTilesHTML(id,cur){ return '<div class="arow" style="flex-direction:column;align-items:stretch;gap:4px"><label>Police</label><div id="'+id+'" style="display:grid;grid-template-columns:repeat(5,1fr);gap:4px">'+ANNO_FONTS.map(f=>'<button type="button" data-font="'+f[0]+'" title="'+f[1]+'" style="height:34px;border-radius:7px;cursor:pointer;font:700 17px \''+f[0]+'\',Arial,sans-serif;color:#fff;background:'+(cur===f[0]?'#00a86b':'#1c2226')+';border:1px solid '+(cur===f[0]?'#00e08f':'rgba(255,255,255,.12)')+'">Ab</button>').join('')+'</div></div>'; }
+function fontTilesWire(id,onPick){ const g=document.getElementById(id); if(!g)return; g.querySelectorAll('[data-font]').forEach(b=>b.onclick=()=>{ onPick(b.dataset.font); g.querySelectorAll('[data-font]').forEach(x=>{ const on=x===b; x.style.background=on?'#00a86b':'#1c2226'; x.style.borderColor=on?'#00e08f':'rgba(255,255,255,.12)'; }); }); }
+function t3ParamsHTML(a){ const B3=(k,l)=>'<button type="button" data-t3m="'+k+'" class="btn xs" style="padding:6px 2px'+((a.mode3||'couche')===k?';background:#00e08f;color:#06210f;font-weight:800;border-color:#00e08f':'')+'">'+l+'</button>';
+  let h='<div class="arow" style="flex-direction:column;align-items:stretch;gap:4px"><label>Texte</label><textarea id="t3Txt" rows="2" style="width:100%;background:#1d1d22;color:#fff;border:1px solid var(--line);border-radius:7px;padding:6px;font:14px Montserrat,sans-serif">'+String(a.text3||'TEXTE').replace(/</g,'&lt;')+'</textarea></div>';
+  h+='<div class="arow" style="flex-direction:column;align-items:stretch;gap:4px"><label>Mode</label><div style="display:grid;grid-template-columns:repeat(3,1fr);gap:4px">'+B3('couche','Couché')+B3('debout','Debout')+B3('camera','Face caméra')+'</div></div>';
+  h+=fontTilesHTML('t3Font',a.font3||'Bebas Neue');
+  h+=colBtnHTML('t3Col','Couleur',a.color||'#ffffff','color');
+  h+='<div class="arow"><label>Taille (m)</label><input type="range" id="t3Size" min="1" max="25" step="0.5" value="'+(a.size3||5)+'"></div>';
+  h+='<div class="arow"><label>Rotation</label><input type="range" id="t3Rot" min="-180" max="180" step="5" value="'+(a.rot3||0)+'"></div>';
+  h+='<div class="arow"><label>Hauteur (debout / face caméra)</label><input type="range" id="t3H" min="-1" max="12" step="0.5" value="'+(a.h3||0)+'"></div>';
+  h+='<div class="arow"><label>Gras</label><input type="checkbox" id="t3Bold" '+(a.bold3!==false?'checked':'')+'></div><div class="arow"><label>Italique</label><input type="checkbox" id="t3Ital" '+(a.italic3?'checked':'')+'></div>';
+  h+='<div class="arow"><label>Ombre</label><input type="checkbox" id="t3Sh" '+(a.shadow3!==false?'checked':'')+'></div><div class="arow"><label>Contour</label><input type="checkbox" id="t3Out" '+(a.outline3?'checked':'')+'></div>';
+  h+='<div class="arow"><label>Arrière-plan</label><input type="checkbox" id="t3Bg" '+(a.bg3?'checked':'')+'></div>'+colBtnHTML('t3BgC','Couleur arrière-plan',a.bgCol3||'#000000','bgCol3');
+  h+='<div class="arow"><label>Opacité</label><input type="range" id="t3Op" min="0.2" max="1" step="0.05" value="'+(a.op==null?1:a.op)+'"></div>';
+  h+='<div class="hint" style="margin:4px 0 6px">Glisse le texte sur la vidéo pour le déplacer : il reste collé au terrain quand la caméra bouge.</div>';
+  if(typeof _aiAppearHTML==='function')h+=_aiAppearHTML(a); return h; }
+function t3ParamsWire(a,pr){ const rd=()=>{ save(); try{aiwinDraw();}catch(_){} }, g=id=>document.getElementById(id);
+  const tx=g('t3Txt'); if(tx){ tx.oninput=e=>{ a.text3=e.target.value; rd(); }; tx.onkeydown=e=>e.stopPropagation(); }
+  document.querySelectorAll('[data-t3m]').forEach(b=>b.onclick=()=>{ a.mode3=b.dataset.t3m; rd(); aiwinParams(); });
+  fontTilesWire('t3Font',f=>{ a.font3=f; rd(); });
+  const R=(id,k)=>{ const e=g(id); if(e)e.oninput=ev=>{ a[k]=+ev.target.value; rd(); }; }; R('t3Size','size3'); R('t3Rot','rot3'); R('t3H','h3'); R('t3Op','op');
+  const C=(id,k)=>{ const e=g(id); if(e)e.onchange=ev=>{ a[k]=ev.target.checked; rd(); }; }; C('t3Bold','bold3'); C('t3Ital','italic3'); C('t3Sh','shadow3'); C('t3Out','outline3'); C('t3Bg','bg3');
+  bindColBtns(pr,(prop,v)=>{ a[prop]=v; rd(); });
+  try{ if(typeof _aiAppearWire==='function')_aiAppearWire(a); }catch(e){}
+  const del=g('awDel'); if(del)del.onclick=()=>{ const i=aiwin.action.aiAnnos.indexOf(a); if(i>=0)aiwin.action.aiAnnos.splice(i,1); aiwin.sel=null; save(); aiwinParams(); renderAiTimeline(); try{aiwinDraw();}catch(_){} }; }
+/* ===== s78 : VIGNETTES PARTOUT — polices « Ab » et styles d'anneaux, à la place des menus déroulants =====
+   Tout menu de police (arrêt sur image, suivi IA, montage, tag, direct…) et tout menu de style d'anneau est
+   remplacé à l'écran par une grille de vignettes ; le menu reste caché derrière (mêmes réglages, même enregistrement). */
+function _tlFontCss(sel,opt){ if(sel.id==='cpmFont'&&typeof CP_FONTS!=='undefined'){ const f=CP_FONTS[+opt.value]; if(f)return f; } const n=(opt.value&&isNaN(+opt.value))?opt.value:(opt.textContent||'').trim(); return "'"+n.replace(/'/g,'')+"', Arial, sans-serif"; }
+function _tlIsFont(sel){ const key=(sel.id||'')+' '+(sel.className||'')+' '+Object.keys(sel.dataset||{}).join(' ')+' '+(sel.name||''); return /font/i.test(key)&&!/size|taille/i.test(key)&&sel.options.length>=3; }
+function _tlIsRing(sel){ if(typeof RING_STYLES==='undefined'||sel.options.length<4)return false; const ks=RING_STYLES.map(r=>r[0]); return [...sel.options].every(o=>ks.includes(o.value)); }
+function _tlRingPreview(cv,style){ try{ const x=cv.getContext('2d'); x.clearRect(0,0,cv.width,cv.height); drawRing(x,cv.width/2,cv.height*0.56,cv.width*0.36,cv.height*0.3,'#00e08f','#ffffff',style,0.7); }catch(e){} }
+function _tlBuild(sel){ if(sel.dataset.tiled)return; const isF=_tlIsFont(sel), isR=!isF&&_tlIsRing(sel); if(!isF&&!isR)return; sel.dataset.tiled='1';
+  const g=document.createElement('div'); g.className='mlzTiles'; g.style.cssText='display:grid;grid-template-columns:repeat(5,1fr);gap:4px;width:100%;margin-top:4px';
+  [...sel.options].forEach(o=>{ const b=document.createElement('button'); b.type='button'; b.dataset.v=o.value; b.title=(o.textContent||'').trim();
+    b.style.cssText='height:'+(isR?'40px':'34px')+';border-radius:7px;cursor:pointer;color:#fff;padding:0;display:flex;align-items:center;justify-content:center;flex-direction:column;background:#1c2226;border:1px solid rgba(255,255,255,.12)';
+    if(isF){ b.textContent='Ab'; b.style.font="700 17px "+_tlFontCss(sel,o); }
+    else { const cv=document.createElement('canvas'); cv.width=48; cv.height=26; cv.style.cssText='width:44px;height:24px;pointer-events:none'; b.appendChild(cv); const lb=document.createElement('span'); lb.textContent=(o.textContent||'').trim(); lb.style.cssText='font:600 8.5px Montserrat,sans-serif;color:#cfe;pointer-events:none;line-height:1'; b.appendChild(lb); _tlRingPreview(cv,o.value); }
+    b.onclick=e=>{ e.preventDefault(); e.stopPropagation(); sel.value=o.value; sel.dispatchEvent(new Event('input',{bubbles:true})); sel.dispatchEvent(new Event('change',{bubbles:true})); _tlSync(sel,g); };
+    g.appendChild(b); });
+  sel.style.display='none'; const row=sel.parentElement; if(row){ row.style.flexWrap='wrap'; } sel.insertAdjacentElement('afterend',g); _tlSync(sel,g); }
+function _tlSync(sel,g){ g.querySelectorAll('button').forEach(b=>{ const on=b.dataset.v===sel.value; b.style.background=on?'#00a86b':'#1c2226'; b.style.borderColor=on?'#00e08f':'rgba(255,255,255,.12)'; }); }
+function _tlScan(){ try{ document.querySelectorAll('select:not([data-tiled])').forEach(_tlBuild); document.querySelectorAll('select[data-tiled]').forEach(sel=>{ const g=sel.nextElementSibling; if(g&&g.classList&&g.classList.contains('mlzTiles'))_tlSync(sel,g); }); }catch(e){} }
+if(!window._tlObs){ let _tlPend=false; window._tlObs=new MutationObserver(()=>{ if(_tlPend)return; _tlPend=true; requestAnimationFrame(()=>{ _tlPend=false; _tlScan(); }); }); try{ window._tlObs.observe(document.documentElement,{childList:true,subtree:true}); }catch(e){} setTimeout(_tlScan,500); }
+
+/* ===== ÉCRITURE DANS UN POLYGONE (suivi IA) : au centre des joueurs reliés, couchée sur le terrain, déplaçable ===== */
+function _polyPtsAt(an,t){ const out=[]; try{ if(an.follow&&an.follow.length){ an.follow.forEach(fk=>{ if(!fk)return; let p=null; if(fk.pts&&fk.pts.length)p=trkInterp({points:fk.pts},t); else if(fk.xy)p={x:fk.xy[0],y:fk.xy[1]}; if(p)out.push([p.x,p.y]); }); } if(!out.length&&an.pts)an.pts.forEach(p=>out.push([p[0],p[1]])); }catch(e){} return out; }
+function drawPolyLabel(c,W,H,an,t,act){ if(!an.label)return; const pts=_polyPtsAt(an,t); if(pts.length<2)return; act=act||((typeof aiwin!=='undefined'&&aiwin&&aiwin.action)||null); const Hm=act?Hf2iAt(act,t):null; if(!an._t3id)an._t3id='p3'+Math.random().toString(36).slice(2,8);
+  const alpha=(an.op==null?1:an.op)*((window._polyLblA!=null)?window._polyLblA:1);
+  if(Hm){ const F=pts.map(p=>imgToField(act,p[0],p[1],t)).filter(f=>f&&isFinite(f[0])); if(F.length>=2){ const cx=F.reduce((s,f)=>s+f[0],0)/F.length, cy=F.reduce((s,f)=>s+f[1],0)/F.length; const xs=F.map(f=>f[0]), ys=F.map(f=>f[1]); const ext=Math.max(4,Math.max(Math.max(...xs)-Math.min(...xs),Math.max(...ys)-Math.min(...ys)));
+    drawText3D(c,W,H,Hm,{text:an.label,fx:cx+(an.lofx||0),fy:cy+(an.lofy||0),mode:an.labelMode||'couche',size:ext*0.26*(an.labelSize||1),h:0,rot:an.labelRot||0,color:an.labelColor||'#ffffff',font:an.labelFont||'Bebas Neue',bold:an.labelBold!==false,shadow:true,op:alpha},an._t3id,false); return; } }
+  const ix=pts.reduce((s,p)=>s+p[0],0)/pts.length, iy=pts.reduce((s,p)=>s+p[1],0)/pts.length; drawText3D(c,W,H,null,{text:an.label,ix:ix+(an.lix||0),iy:iy+(an.liy||0),size:5*(an.labelSize||1),color:an.labelColor||'#ffffff',font:an.labelFont||'Bebas Neue',bold:an.labelBold!==false,shadow:true,op:alpha},an._t3id,false); }
 function followShape(c,W,H,an,t,act){ if(an.trackOnly)return;
+  if(an.type==='poly'&&an.label&&!an.__pl){ an.__pl=1; try{ followShape(c,W,H,an,t,act); }finally{ delete an.__pl; } try{ drawPolyLabel(c,W,H,an,t,act); }catch(e){} return; }
   { let _act2=null; try{ _act2=act||((typeof aiwin!=='undefined'&&aiwin)?aiwin.action:null); }catch(e){} const _vw=!!(_act2&&!_act2._board);
     if(['arrow','arrowc','arrow3d','darrow','dribble','run'].includes(an.type)){ try{ window._arrowSeg=_vw?_arrowRevealSeg(an,t,_act2):_arrowRevealSeg(an,t); }catch(e){} window._drawAlpha=1; }
     else { try{ if(_vw){ window._drawAlpha=_diffAlpha(an,_annoPhV(_act2,t),null,null,_act2); } else { const _ha=_holdElapsed(_act2); const _pv=(_ha==null && _act2 && typeof tagPhV==='function')?tagPhV(_act2,t):t; window._drawAlpha=_diffAlpha(an,_pv,_ha?_ha.el:null,_ha?_ha.dur:null); } }catch(e){ window._drawAlpha=1; } } }
+  if(an.type==='text3d'){ const _xA=(window._drawAlpha!=null?window._drawAlpha:1); window._drawAlpha=null; if(_xA>0.001){ try{ drawText3DAnno(c,W,H,an,t,_xA,act); }catch(e){ try{console.warn('text3d',e);}catch(_){} } } return; }
   if(an.type==='tactique'){ const _tA=(window._drawAlpha!=null?window._drawAlpha:1); window._drawAlpha=null; if(_tA>0.001){ try{ drawTactique(c,W,H,an,t,_tA); }catch(e){ try{console.warn('tactique',e);}catch(_){} } } return; }
   if(an.type==='trace'){ const _taA=(window._drawAlpha!=null?window._drawAlpha:1); window._drawAlpha=null; if(_taA<=0.001)return; const dur=an.dur||3; const _src=(an.trk&&an.trk.length)?an.trk:((an.follow&&an.follow[0]&&an.follow[0].pts)||[]); const _t0=(an._t0c!=null?an._t0c:(an.tin!=null?an.tin:-1e9)); let ps=_src.filter(p=>p.t>=_t0-0.001).slice().sort((u,v)=>u.t-v.t);   // s74 : TOUS les points -> courbe lissée
     // ANCRAGE TERRAIN : chaque point a été capté à p.t (position image de l'époque). On le convertit en
@@ -7873,11 +8156,11 @@ function followShape(c,W,H,an,t,act){ if(an.trackOnly)return;
     if(!_calUsed&&an.camComp!==false){ try{ const cm=trailCam(an,ps); if(cm){ const cn=camAt(cm,t); ps=ps.map(p=>{ const cp=camAt(cm,p.t); return {x:p.x+cn[0]-cp[0],y:p.y+cn[1]-cp[1],t:p.t,w:p.w,h:p.h}; }); } }catch(e){} }
     // LISSAGE (fenêtre de 12 s autour de l'instant : rapide même sur une longue action)
     { const lo=t-14, hi=t+14; ps=ps.filter(p=>p.t>=lo&&p.t<=hi); if(ps.length<2)return; try{ ps=_trSmooth(ps,_trSig(an,ps)); }catch(e){} }
-    if(an.tstyle&&an.tstyle!=='classique'){ try{ drawBallTrail(c,W,H,an,t,ps,_taA); }catch(e){ try{console.warn('trail',e);}catch(_){} } return; }
+    if(an.tstyle&&an.tstyle!=='classique'){ try{ _gradTrail(c,an,ps,W,H,(aa,cc)=>drawBallTrail(cc||c,W,H,aa,t,ps,_taA)); }catch(e){ try{console.warn('trail',e);}catch(_){} } return; }
     // Classique : même rendu qu'avant, mais le bout de la trace suit le ballon EN CONTINU (plus de saut d'un point à l'autre)
     // LIGNE NETTE (façon LiveTag) : durée de trace, contour net, queue effilée, effet brillant en option
     ps=trailSamples(ps,Math.max(t-dur,ps[0].t),Math.min(t,ps[ps.length-1].t),1/120);
-    if(ps.length>1){ try{ drawNetTrail(c,W,H,an,ps,_taA); }catch(e){ try{console.warn('trace',e);}catch(_){} } } return; }
+    if(ps.length>1){ try{ _gradTrail(c,an,ps,W,H,(aa,cc)=>drawNetTrail(cc||c,W,H,aa,ps,_taA)); }catch(e){ try{console.warn('trace',e);}catch(_){} } } return; }
   // FENÊTRE D'AFFICHAGE avant/après la piste : si le dessin suivi a une fenêtre (vin/vout) qui déborde de sa
   // piste, on l'affiche quand même en le CALANT sur sa 1re (ou dernière) position connue — faute de suivi
   // en arrière, il apparaît dès le début de ta fenêtre, figé sur la position la plus proche.
@@ -7922,11 +8205,11 @@ function visionEndAt(an,t){ if(typeof aiwin!=='undefined'&&aiwin&&aiwin._visDrag
   if(an.follow&&an.follow[0]){ const fk=an.follow[0]; const box=fk&&fk.pts?trkInterp({points:fk.pts},t):(fk&&fk.xy?{x:fk.xy[0],y:fk.xy[1]}:null); if(box){ const eyeY=box.y-(box.h!=null?box.h:0.13)*0.92; return {x:an.x2+(box.x-an.x1),y:an.y2+(eyeY-an.y1)}; } }
   if(an.trk&&an.trk.length){ const p=correctedPos(an,t), p0=correctedPos(an,an.t0!=null?an.t0:an.trk[0].t); if(p&&p0)return {x:an.x2+(p.x-p0.x),y:an.y2+(p.y-p0.y)}; }
   return {x:an.x2,y:an.y2}; }
-function annoAnchor(an,t){ if(an&&an.type==='tactique')return null; if(typeof ANALYSE_TYPES!=='undefined'&&ANALYSE_TYPES.includes(an.type)){ if(an.type==='rule'&&an.pts&&an.pts.length>=2)return {x:(an.pts[0][0]+an.pts[1][0])/2,y:(an.pts[0][1]+an.pts[1][1])/2}; if(an.type==='chrono')return {x:(an.x!=null?an.x:0.5),y:(an.y!=null?an.y:0.12)}; return analysePos(an,t); }
+function annoAnchor(an,t){ if(an&&(an.type==='tactique'||an.type==='text3d'))return null; if(typeof ANALYSE_TYPES!=='undefined'&&ANALYSE_TYPES.includes(an.type)){ if(an.type==='rule'&&an.pts&&an.pts.length>=2)return {x:(an.pts[0][0]+an.pts[1][0])/2,y:(an.pts[0][1]+an.pts[1][1])/2}; if(an.type==='chrono')return {x:(an.x!=null?an.x:0.5),y:(an.y!=null?an.y:0.12)}; return analysePos(an,t); }
   if(an.space==='field'&&an.fp){ const H=aiwin.action?Hf2iAt(aiwin.action,t):null; if(!H)return null; const fc=an.fp.length>1?[(an.fp[0][0]+an.fp[1][0])/2,(an.fp[0][1]+an.fp[1][1])/2]:an.fp[0]; const ip=applyH(H,fc[0],fc[1]); return {x:ip[0],y:ip[1]}; }
   if(an.follow&&an.follow.length){ const ps=an.follow.map(fk=> fk&&fk.pts?trkInterp({points:fk.pts},t):(fk&&fk.xy?{x:fk.xy[0],y:fk.xy[1]}:null)).filter(Boolean); if(ps.length){ const mx=ps.reduce((s,p)=>s+p.x,0)/ps.length, my=ps.reduce((s,p)=>s+p.y,0)/ps.length; return {x:mx,y:my}; } }
   let a=an; if(an.trk&&an.trk.length){ const p=correctedPos(an,t),p0=correctedPos(an,an.t0!=null?an.t0:an.trk[0].t); if(p&&p0)a=shiftAnno(an,p.x-p0.x,p.y-p0.y); } if(a.x!=null)return {x:a.x,y:a.y}; if(a.x1!=null)return {x:(a.x1+(a.x2!=null?a.x2:a.x1))/2,y:(a.y1+(a.y2!=null?a.y2:a.y1))/2}; if(a.pts&&a.pts[0])return {x:a.pts[0][0],y:a.pts[0][1]}; return null; }
-function mkAnno(tool){ const a={type:tool,color:aiwin.col,color2:aiwin.col2,w:aiwin.w,op:1,head:1,dash:false,fill:'raye',fillA:0.28,corr:[]}; if(tool==='text'){a.text='Texte';a.fontSize=40;a.bold=true;a.fontFamily='Montserrat';} if(tool==='trace')a.dur=3; try{ if(typeof vid!=='undefined'&&vid&&isFinite(vid.currentTime))a._t0c=+vid.currentTime.toFixed(3); }catch(e){}
+function mkAnno(tool){ const a={type:tool,color:aiwin.col,color2:aiwin.col2,w:aiwin.w,op:1,head:1,dash:false,fill:'raye',fillA:0.28,corr:[]}; if(tool==='text'){a.text='Texte';a.fontSize=40;a.bold=true;a.fontFamily='Montserrat';} if(tool==='trace')a.dur=3; if(tool==='arrow3d')a.arc3d=true; try{ if(typeof vid!=='undefined'&&vid&&isFinite(vid.currentTime))a._t0c=+vid.currentTime.toFixed(3); }catch(e){}
   try{ if(!(aiwin&&aiwin._board)){ a.appearMode='diff'; a.appearDur=0.3; a.disappearMode='diff'; a.disappearDur=0.3; } }catch(e){}   // s71 : TOUS les dessins Suivi IA apparaissent/disparaissent en 0,3 s par défaut
   // s71c : le dessin COMMENCE là où est le curseur (comme LiveTag) -> son bloc démarre ici dans la timeline et le
   // fondu d'apparition part de là. (Posé sur un arrêt sur image : règle habituelle du gel, inchangée.)
@@ -8718,7 +9001,7 @@ function drawFieldAnno(c,W,H,an,Hf2i,proj,t){ if((!Hf2i&&!proj)||!an.fp)return; 
     else if(fa>0){ c.save(); path(); c.fillStyle=hexA(col,fa*0.28); c.fill(); path(); c.clip(); c.strokeStyle=hexA(col,fa); const step=Math.max(10,(right-left)/18); c.lineWidth=Math.max(2,step*0.4); for(let xx=left-H2; xx<right+H2; xx+=step){ c.beginPath(); c.moveTo(xx,top); c.lineTo(xx+H2,bottom); c.stroke(); } c.restore(); }
     if(sa>0){ const off=Math.max(1.4,lw*0.45), tw=lw*0.95; c.save(); c.lineJoin='miter'; c.miterLimit=4; c.translate(off*0.55,off); c.lineWidth=tw; c.strokeStyle=hexA(uc,sa); path(); c.stroke(); c.restore(); c.save(); c.lineJoin='miter'; c.miterLimit=4; c.lineWidth=tw; c.strokeStyle=hexA(col,sa); path(); c.stroke(); c.restore(); }
     // Écriture DANS la zone : texte simple (police + gras + contour), centré, orienté selon la forme.
-    try{ drawZoneLabel(c,an,left,right,top,bottom,pts); }catch(e){} window._zoneLblA=null;
+    try{ if(!drawZoneLabel3D(c,W,H,an,Hf2i))drawZoneLabel(c,an,left,right,top,bottom,pts); }catch(e){} window._zoneLblA=null;
     // Distances (mètres) : les coordonnées terrain sont DÉJÀ en mètres -> calcul direct depuis an.fp.
     if(an.measure&&an.fp&&typeof _measTxt==='function'){ const fp=an.fp;
       if(an.type==='circle'){ const rr=Math.hypot(fp[1][0]-fp[0][0],fp[1][1]-fp[0][1]); const cip=P(fp[0]); _measTxt(c,cip[0],cip[1],'⌀ '+(rr*2).toFixed(1).replace('.',',')+' m',W); }
@@ -9149,6 +9432,7 @@ function boardStyleHTML(T,t){
   else if(T==='offside'){ h+=col('apColor','Couleur',(t.color||'#ffffff')); h+=col('apUnder','Sous-couche',(t.underColor||'#000000')); h+=sld('apW','Épaisseur',0.4,3,0.1,(t.w||1)); h+=sld('apFlag','Taille du drapeau',0.3,2.5,0.05,(t.flag!=null?t.flag:0.6)); }
   else { h+=col('apColor',(T==='spot'?'Couleur extérieure':T==='proj'?'Couleur du faisceau':(T==='zone'||T==='circle'||T==='poly')?'Couleur du contour':'Couleur'),(t.color||'#FFC400'));
     if(T==='spot'){ h+=col('apColor2','Couleur intérieure',(t.color2||'#ffffff')); h+=slc('apRStyle','Style d\'anneau',RING_STYLES,(t.rstyle||'reticle')); h+=chk('apSpin','Animé pendant le clip',(t.spin!==false)); }
+    if(['line','mur','poly','proj'].includes(T)) h+=slc('apRStyle','Style d\'anneau',RING_STYLES,(t.rstyle||'reticle'));
     h+=sld('apW',((T==='zone'||T==='poly')?'Épaisseur bord':'Épaisseur'),0.4,3,0.1,(t.w||1));
     if(['arrow','arrow3d','darrow','dribble'].includes(T)){ h+=col('apUnder','Sous-couche',(t.underColor||'#000000')); h+=sld('apHead','Taille pointe',0.4,3,0.1,(t.head||1)); h+='<div class="arow" style="flex-direction:column;align-items:flex-start;gap:2px"><label>Style de trait</label>'+dashRowHTML(t.dashStyle||(t.dash?'tirets':'plein'))+'</div>'; h+=col('apOutlineColor','Couleur contour',(t.outlineColor||'#000000')); h+=sld('apOutlineW','Contour (0 = aucun)',0,1,0.05,(t.outlineW!=null?t.outlineW:0)); h+=chk('apMeasure','Afficher distance (m)',(t.measure===true)); }
     if(T==='proj'){ h+=col('apRingIn','Couleur anneau intérieur',(t.ringInner||t.color||'#FFC400')); h+=col('apRingOut','Couleur anneau extérieur',(t.ringOuter||t.color||'#FFC400')); h+=sld('apBeamTop','Largeur du haut',0.1,1.5,0.05,(t.beamTop!=null?t.beamTop:0.6)); h+=sld('apBeamOp','Opacité faisceau',0.3,2.2,0.05,(t.beamOp!=null?t.beamOp:1.35)); }
@@ -9950,7 +10234,7 @@ async function apAddToMontage(openMont){ if(!project)ensureScratchProject();
   const r=await apAppendToProject(project,chosen); _ap.sel.clear(); try{apRenderList();apRenderQueue();}catch(e){}
   apStatus(r.added+' clip(s) ajouté(s) au montage'+(r.skipped?' · '+r.skipped+' sans vidéo mémorisée (ignorée)':'')+'.');
   if(openMont){ const ov=document.getElementById('actionsPage'); if(ov)ov.style.display='none'; const v=document.getElementById('apVid'); if(v)try{v.pause();}catch(e){} try{ if(typeof navTo==='function')navTo('montage'); }catch(e){} } }
-function openAiWin(a,cands){ aiwinCss(); aiBarHide(); ['aipanel','trkbar','aibar'].forEach(id=>{const e=document.getElementById(id); if(e)e.classList.add('hidden');}); aiwin={open:true,action:a,cands:cands||[],_perframe:(a&&aiPfMap[a.id])||null,tool:'select',sel:null,selMulti:[],raf:0,pend:null,fpend:null,space:'player',col:'#ffffff',col2:'#ffffff',w:1,_detBoxes:null,_showDet:false,_snapBox:null,_trackTok:0,_activeJobs:[],_showPitch:false,_board:!!(a&&a._board),_boardView:(a&&a._boardView)||'top',_boardT:0}; if(!a.aiAnnos)a.aiAnnos=[];
+function openAiWin(a,cands){ try{ (a&&a.aiAnnos||[]).forEach(o=>{ if(o&&o.type==='arrow3d'&&o.arc3d==null)o.arc3d=true; }); }catch(e){} aiwinCss(); aiBarHide(); ['aipanel','trkbar','aibar'].forEach(id=>{const e=document.getElementById(id); if(e)e.classList.add('hidden');}); aiwin={open:true,action:a,cands:cands||[],_perframe:(a&&aiPfMap[a.id])||null,tool:'select',sel:null,selMulti:[],raf:0,pend:null,fpend:null,space:'player',col:'#ffffff',col2:'#ffffff',w:1,_detBoxes:null,_showDet:false,_snapBox:null,_trackTok:0,_activeJobs:[],_showPitch:false,_board:!!(a&&a._board),_boardView:(a&&a._boardView)||'top',_boardT:0}; if(!a.aiAnnos)a.aiAnnos=[];
   migrateCalib(a); aiwin.calMode=false; aiwin.calPts=[]; aiwin.calActive=null; aiwin._calH=null; aiwin.calT=null; aiwin._shots=null;
   let w=document.getElementById('aiwin'); if(!w){ w=document.createElement('div'); w.id='aiwin'; document.body.appendChild(w); }
   w.innerHTML='<div class="hd"><span style="display:flex;align-items:center;gap:8px"><svg width="20" height="20" viewBox="0 0 24 24" style="flex:none;display:block"><path d="M5 3.5 L20.5 12 L5 20.5 Z" fill="var(--accent)"/></svg><span style="font-family:\'Space Grotesk\',\'Inter\',sans-serif;font-weight:700;font-size:18px;letter-spacing:-.5px;color:#fff;line-height:1">MATCH<span style="color:var(--accent)">LYZ</span></span></span><span style="flex:1"></span><button class="btn sm" id="aiwCal" title="Calibrer le terrain">📐 Terrain</button><button class="btn sm" id="aiwFreezeTop" title="Arrêt sur image (choix de la durée) — posé au curseur">📸 Arrêt sur image</button><button class="btn sm" id="aiwSpace" title="Détecter les joueurs — clique un joueur pour lancer son suivi">👤 Joueur</button><button class="btn sm acc" id="aiwValid" title="Valider">✅ Valider</button><button class="btn sm" id="aiwStop" title="Fermer et revenir au TAG">⛔ Arrêter</button><button class="btn sm acc" id="aiwRender" title="Exporter cette action en vidéo (MP4) avec tous les dessins/suivis">🎬 Rendre</button></div>'
@@ -9962,7 +10246,7 @@ function openAiWin(a,cands){ aiwinCss(); aiBarHide(); ['aipanel','trkbar','aibar
   const ic={}; AIWIN_TOOLS.forEach(t=>ic[t[0]]=t[1]);
   const groups = aiwin._board
     ? [['',['select']],['Flèches',['arrow','arrow3d','darrow','dribble']],['Communs',['line','poly','proj','spot','vision','text']],['Analyse joueur',['jersey','ptext','offside']],['Équipes',['teamA','teamB']],['Zone terrain',['zonef','circlef','shade']],['Matériel',['ball','cone','disc','plot','minigoal']],['Image',['image']]]
-    : [['',['select','correct']],['Flèches',['arrow','arrowc','arrow3d','darrow','dribble']],['Commun',['line','mur','poly','proj','spot','trace','vision','ghost','zoom','text']],['Analyse joueurs',['num','ptext','speed','offside','rule','chrono','tactique']],['Zones terrain',['zonef','circlef','shade']]];
+    : [['',['select','correct']],['Flèches',['arrow','arrowc','arrow3d','darrow','dribble']],['Commun',['line','mur','poly','proj','spot','trace','vision','ghost','zoom','text3d']],['Analyse joueurs',['num','ptext','speed','offside','rule','chrono','tactique']],['Zones terrain',['zonef','circlef','shade']]];
   if(aiwin._board){
     // Mode Tableau tactique : on masque calibrage / arrêt sur image / joueur / Valider (inutiles ici) + les onglets calibrage.
     ['aiwCal','aiwFreezeTop','aiwSpace','aiwValid','aiwTab_fix','aiwTab_map'].forEach(id=>{const e=document.getElementById(id); if(e)e.style.display='none';});
@@ -10167,7 +10451,10 @@ function drawPText(c,cx,baseY,W,an){ const txt=an.text||'Joueur', fs=Math.max(8,
   if(st==='pill'){ c.fillStyle=box; roundRect(c,bx,by,bw,bh,bh/2); c.fill(); c.fillStyle=col; c.fillText(txt,bx+pad,by+bh/2); c.restore(); return; }
   if(st==='bracket'){ c.fillStyle=hexA(box,.85); roundRect(c,bx,by,bw,bh,3); c.fill(); const cl=Math.max(5,fs*0.55); c.lineWidth=Math.max(1.5,fs*0.11); c.strokeStyle=col; c.beginPath(); c.moveTo(bx,by+cl); c.lineTo(bx,by); c.lineTo(bx+cl,by); c.moveTo(bx+bw-cl,by); c.lineTo(bx+bw,by); c.lineTo(bx+bw,by+cl); c.moveTo(bx+bw,by+bh-cl); c.lineTo(bx+bw,by+bh); c.lineTo(bx+bw-cl,by+bh); c.moveTo(bx+cl,by+bh); c.lineTo(bx,by+bh); c.lineTo(bx,by+bh-cl); c.stroke(); c.fillStyle=col; c.fillText(txt,bx+pad,by+bh/2); c.restore(); return; }
   const flag=fs*0.75; c.shadowColor='rgba(0,0,0,.45)'; c.shadowBlur=4; c.fillStyle=col; c.beginPath(); c.moveTo(bx-flag,by); c.lineTo(bx+3,by); c.lineTo(bx+3,by+bh); c.lineTo(bx-flag,by+bh); c.lineTo(bx-flag*0.42,by+bh/2); c.closePath(); c.fill(); c.shadowBlur=0; c.fillStyle=box; roundRect(c,bx,by,bw,bh,4); c.fill(); c.fillStyle=col; c.fillText(txt,bx+pad,by+bh/2); c.restore(); }
-function drawAnalyse(c,W,H,an,t,A){ A=A||aiwin.action; let _aA=1;
+function drawAnalyse(c,W,H,an,t,A){ if(!(an&&an.type==='offside'&&an.gradOn&&an.gradCol)||c.__grad)return _drawAnalyse0(c,W,H,an,t,A);
+  let ends=[W/2,0,W/2,H]; try{ const AA=A||aiwin.action, Hf=Hf2iAt(AA,t); if(Hf&&an.fx!=null){ const p=applyH(Hf,an.fx,0), q=applyH(Hf,an.fx,68); ends=[p[0]*W,p[1]*H,q[0]*W,q[1]*H]; } }catch(e){}
+  _gradPass(c,an,ends,o=>{ if(!o)_drawAnalyse0(c,W,H,an,t,A); else { o.__grad=1; try{ _drawAnalyse0(o,W,H,_gradCopy(an),t,A); }finally{ o.__grad=0; } } }); }
+function _drawAnalyse0(c,W,H,an,t,A){ A=A||aiwin.action; let _aA=1;
   try{ if(an&&(an.appearMode==='diff'||an.disappearMode==='diff')){ if(A&&!A._board){ _aA=_diffAlpha(an,_annoPhV(A,t),null,null,A); } else { const _ha=_holdElapsed(A); const _pv=(_ha==null&&A&&typeof tagPhV==='function')?tagPhV(A,t):t; _aA=_diffAlpha(an,_pv,_ha?_ha.el:null,_ha?_ha.dur:null); } } }catch(e){ _aA=1; }
   if(_aA<=0.001)return; if(_aA>=0.999)return _drawAnalyse0(c,W,H,an,t,A);
   c.save(); c.globalAlpha*=_aA; try{ _drawAnalyse0(c,W,H,an,t,A); }finally{ c.restore(); } }
@@ -10553,6 +10840,8 @@ function _fsAbsent(fs,t){ try{ const pts=(fs.slot<0)?(fs.an.trk||[]):((fs.an.fol
 function aiwinClick(ev){ if(ev&&(ev.button===2||(ev.button===0&&ev.ctrlKey&&/Mac/i.test(navigator.platform||''))))return;   // clic droit : menu d'équipe seulement
   if(aiwin._board){ return boardClick(ev); }
   const cvt=document.getElementById('aiwcv'); const r=cvt.getBoundingClientRect(); const sx=(ev.clientX-r.left)*(cvt.width/r.width), sy=(ev.clientY-r.top)*(cvt.height/r.height); const rect=aiwin._rect||{ox:0,oy:0,dw:cvt.width,dh:cvt.height}; const nx=(sx-rect.ox)/rect.dw, ny=(sy-rect.oy)/rect.dh, t=vid.currentTime, a=aiwin.action;
+  // s77 : clic sur un TEXTE (texte 3D ou écriture d'une zone) -> on déplace le texte seul
+  { const _toN3=(cx,cy)=>{ const ssx=(cx-r.left)*(cvt.width/r.width), ssy=(cy-r.top)*(cvt.height/r.height); return [(ssx-rect.ox)/rect.dw,(ssy-rect.oy)/rect.dh]; }; if(!aiwinPlaying&&t3TryDrag(ev,nx,ny,t,_toN3))return; }
   // POIGNÉES ZONE/CERCLE TERRAIN : cliquer-glisser un coin pour redimensionner directement à l'écran.
   if(aiwin.tool==='select' && !aiwin._fixMode && !aiwinPlaying && aiwin.sel && aiwin.sel.space==='field' && (aiwin.sel.type==='zone'||aiwin.sel.type==='circle'||FIELD_2PT.includes(aiwin.sel.type)) && aiwin.sel.fp && hasCalib(a)){
     const s=aiwin.sel, H=Hf2iAt(a,t); if(H){ const toN=(cx,cy)=>{ const ssx=(cx-r.left)*(cvt.width/r.width), ssy=(cy-r.top)*(cvt.height/r.height); return [(ssx-rect.ox)/rect.dw,(ssy-rect.oy)/rect.dh]; };
@@ -10811,6 +11100,10 @@ function aiwinClick(ev){ if(ev&&(ev.button===2||(ev.button===0&&ev.ctrlKey&&/Mac
     if(!aiwin.pend||aiwin.pend.tool!=='rule'){ aiwin.pend={tool:'rule',p:[nx,ny]}; aiBar('📏 Clique le 2e point.'); setTimeout(aiBarHide,1500); return; }
     const an=mkAnno('rule'); an.space='player'; an.pts=[aiwin.pend.p.slice(),[nx,ny]]; an.color='#ffd23a'; an.color2='#14202b'; an.tin=a.in; an.tout=a.out; a.aiAnnos.push(an); aiwin.sel=an; aiwin.selMulti=[an]; aiwin.pend=null; save(); aiwinParams(); renderAiTimeline(); return;
   }
+  if(aiwin.tool==='text3d'){   // s77 : TEXTE 3D posé à l'endroit du clic (point du terrain)
+    const an=mkAnno('text3d'); an.space='player'; an.text3='TEXTE'; an.mode3='couche'; an.size3=5; an.font3='Bebas Neue'; an.color='#ffffff'; an.op=1; an.tin=a.in; an.tout=a.out;
+    const f=hasCalib(a)?imgToField(a,nx,ny,t):null; if(f){ an.fx=+f[0].toFixed(2); an.fy=+f[1].toFixed(2); } else { an.ix=nx; an.iy=ny; an.mode3='camera'; }
+    a.aiAnnos.push(an); aiwin.sel=an; aiwin.selMulti=[an]; aiwin.tool='select'; try{ document.querySelectorAll('button[data-tool]').forEach(x=>x.classList.toggle('on',x.dataset.tool==='select')); }catch(_){} save(); aiwinParams(); renderAiTimeline(); setTimeout(()=>{ const tx=document.getElementById('t3Txt'); if(tx){ tx.focus(); tx.select(); } },50); ev.preventDefault(); return; }
   if(aiwin.tool==='tactique'){   // s75 : MINI-TERRAIN tactique posé à l'endroit du clic
     if(!hasCalib(a)){ alert('Calibre d\'abord le terrain (📐 Terrain), puis valide : le suivi des joueurs se lance.'); return; }
     const an=mkAnno('tactique'); delete an.vin; an._t0c=a.in; an.space='player';   /* visible sur TOUTE l'action (pas seulement à partir du curseur) */ an.mw=0.3; an.x=Math.max(0.01,Math.min(0.99-an.mw,nx-an.mw/2)); an.y=Math.max(0.01,Math.min(0.75,ny-0.1)); an.op=1; an.trails=true; an.showBall=true; an.showRef=true; an._refDef=2; an.tin=a.in; an.tout=a.out; an._tid='t'+uid(); an.mm=null;
@@ -11000,7 +11293,7 @@ const AISEC_DEF={ suivi:{t:'👤 Suivi du joueur'}, app:{t:'🎨 Apparence'}, tx
 const AISEC_ORDER=['suivi','app','txt','dist','hud','anim','div'];
 const AISEC_MAP={ awClr:'suivi',awVkClr:'suivi',awPJsel:'suivi',
   awC:'app',awC2:'app',awW:'app',awO:'app',awH:'app',awOutlineColor:'app',awOutlineW:'app',awUnder:'app',awF:'app',awFA:'app',awSA:'app',awRingColor:'app',awRing:'app',awBeamTop:'app',awBeamOp:'app',awWallH:'app',awStrokeColor:'app',awFillColor:'app',awGradA:'app',awWave:'app',awGrad:'app',awShade:'app',awShadeShape:'app',awShadeA:'app',awGArr:'app',awGHide:'app',awFs:'app',awFlag:'app',awDur:'app',awTStyle:'app',awTSm:'app',awTGlow:'app',awTTaper:'app',awTW:'app',awTLen:'app',awTInt:'app',
-  awTx:'txt',awTxFont:'txt',awTxBold:'txt',awTxItal:'txt',awTxBg:'txt',awTxOutline:'txt',awFS:'txt',awRot:'txt',awTilt:'txt',awZLabel:'txt',awZFont:'txt',awZBold:'txt',awZOutline:'txt',awZRot:'txt',awZLS:'txt',awZLC:'txt',awPtext:'txt',awNum:'txt',awPStyleGrid:'txt',awNStyleGrid:'txt',awOffReset:'txt',
+  awTx:'txt',awTxFont:'txt',awTxBold:'txt',awTxItal:'txt',awTxBg:'txt',awTxOutline:'txt',awFS:'txt',awRot:'txt',awTilt:'txt',awZLabel:'txt',awZFont:'txt',awRStyle:'app',awGradOn:'app',awGradBar:'app',awH3d:'app',awR3Mode:'app',awR3H:'app',awR3Sh:'app',awR3Ol:'app',awR3Ul:'app',awGradOn:'app',awGradCol:'app',awGradPos:'app',awRDbl:'app',awRingO:'app',awRingI:'app',awPLabel:'txt',awPFontT:'txt',awPMode:'txt',awPLS:'txt',awPLC:'txt',awZFontT:'txt',awZMode:'txt',awTxFontT:'txt',awZBold:'txt',awZOutline:'txt',awZRot:'txt',awZLS:'txt',awZLC:'txt',awPtext:'txt',awNum:'txt',awPStyleGrid:'txt',awNStyleGrid:'txt',awOffReset:'txt',
   awMeas:'dist', awHud:'hud',awHudTitle:'hud',awHudBg:'hud',awHudBgA:'hud',awHudVal:'hud',awHudTxt:'hud',awHudFont:'hud',awHudSize:'hud',awHudKeep:'hud',awHudPos:'hud',
   awAppear:'anim',awAppearDur:'anim',awDisap:'anim',awDisapDur:'anim', awChReset:'div' };
 let _aiSecOpen=null;
@@ -11174,6 +11467,7 @@ function _aiwinParams0(){ const pr=document.getElementById('aiwPr'); if(!pr)retu
     else if(hasBox) h+=colorRow('Encadré','awC2',a.color2||'#000000');
     if(a.type==='offside'){ h+='<div class="arow"><label>Épaisseur ligne</label><input type="range" id="awW" min="0.5" max="3" step="0.1" value="'+(a.w||1)+'"></div>'; h+='<div class="arow"><label>⚑ Taille du drapeau</label><input type="range" id="awFlag" min="0.3" max="2.5" step="0.1" value="'+(a.flag!=null?a.flag:0.6)+'"></div>'; }
     else h+='<div class="arow"><label>Taille</label><input type="range" id="awFs" min="0.4" max="3" step="0.05" value="'+(a.fs!=null?a.fs:1)+'"></div>';
+    if(a.type==='offside') h+=gradUIHTML(a);
     if(a.type==='chrono') h+='<div class="hint" style="margin:4px 0">⏱ Démarre à l\'instant où il a été posé. <button class="btn xs" id="awChReset">Redémarrer ici</button></div>';
     if(a.type==='speed'||a.type==='chrono'||a.type==='rule') h+=_hudHTML(a,(a.type==='speed'?'VITESSE|EN DIRECT':(a.type==='chrono'?'CHRONO':'DISTANCE')));
     h+=_aiAppearHTML(a);
@@ -11186,12 +11480,13 @@ function _aiwinParams0(){ const pr=document.getElementById('aiwPr'); if(!pr)retu
       cv.onclick=()=>{ a.pstyle=st; save(); aiwinParams(); }; });
     document.querySelectorAll('#awNStyleGrid .nstyle-ex').forEach(cv=>{ const st=cv.dataset.st; try{ const cx=cv.getContext('2d'); cx.clearRect(0,0,60,60); drawNum(cx,30,30,18,{num:(a.num!=null?a.num:1),nstyle:st,color:a.color||'#fff',color2:a.color2||'#0a1512'}); }catch(e){}
       cv.onclick=()=>{ a.nstyle=st; save(); aiwinParams(); }; });
-    bindColBtns(pr,(prop,v)=>{ a[prop]=v; save(); try{aiwinDraw();}catch(_){} }); B('awFs','oninput',e=>{a.fs=+e.target.value;save();try{aiwinDraw();}catch(_){}}); B('awW','oninput',e=>{a.w=+e.target.value;save();}); B('awFlag','oninput',e=>{a.flag=+e.target.value;save();});
-    B('awChReset','onclick',()=>{ a.tin=+vid.currentTime.toFixed(2); save(); });
+    bindColBtns(pr,(prop,v)=>{ a[prop]=v; save(); try{aiwinDraw();}catch(_){} }); B('awFs','oninput',e=>{a.fs=+e.target.value;save();try{aiwinDraw();}catch(_){}}); B('awW','oninput',e=>{ const v=+e.target.value; a.w=Math.max(0.05,v); if(['zone','circle','poly','zonef','circlef'].includes(a.type)){ if(v<0.05){ if(a.strokeA!==0)a._sa0=(a.strokeA!=null?a.strokeA:0.9); a.strokeA=0; } else if(a.strokeA===0){ a.strokeA=(a._sa0>0?a._sa0:0.9); } } save(); try{aiwinDraw();}catch(_){} }); B('awFlag','oninput',e=>{a.flag=+e.target.value;save();});
+    B('awChReset','onclick',()=>{ a.tin=+vid.currentTime.toFixed(2); save(); }); gradUIWire(a);
     B('awOffReset','onclick',()=>{ delete a.offX; delete a.offY; save(); try{aiwinDraw();}catch(_){} });
     B('awDel','onclick',()=>{ a._deleted=true; _followQ=_followQ.filter(j=>j.an!==a); if(a._jobs&&a._jobs.length){ cancelAiJobs(a._jobs); } const i=aiwin.action.aiAnnos.indexOf(a); if(i>=0)aiwin.action.aiAnnos.splice(i,1); aiwin.sel=null; save(); aiwinParams(); renderAiTimeline(); });
     return;
   }
+  if(a.type==='text3d'){ pr.innerHTML='<b style="color:var(--accent)">🅃 Texte 3D</b>'+t3ParamsHTML(a)+'<button class="btn sm danger" id="awDel" style="width:100%;margin-top:12px">🗑 Supprimer ce dessin</button>'; t3ParamsWire(a,pr); try{stepifyAll(pr);}catch(_){} return; }
   if(a.type==='tactique'){ pr.innerHTML='<b style="color:var(--accent)">🗺 Mini-terrain tactique</b>'+tacParamsHTML(a)+'<button class="btn sm danger" id="awDel" style="width:100%;margin-top:12px">🗑 Supprimer ce dessin</button>'; tacParamsWire(a,pr); return; }
   const isArrow=['arrow','arrowc','arrow3d','darrow','dribble','run'].includes(a.type);
   let h='<b style="color:var(--accent)">'+(AIWIN_NAMES[a.type]||String(a.type||'').toUpperCase())+'</b>';
@@ -11226,8 +11521,18 @@ function _aiwinParams0(){ const pr=document.getElementById('aiwPr'); if(!pr)retu
   if(a.type==='num') h+='<div class="arow"><label>Numéro</label><input type="number" id="awNum" min="0" max="99" value="'+(a.num!=null?a.num:1)+'" style="width:64px"></div>';
   if(a.type==='line'){ const _lds=a.dashStyle||(a.dash?'tirets':'plein'); h+='<div class="arow" style="flex-direction:column;align-items:flex-start;gap:2px"><label>Style de trait</label>'+dashRowHTML(_lds)+'</div>'; }
   h+=colBtnHTML('awC','Couleur',a.color||'#00e08f','color');
+  if(GRAD_TYPES.includes(a.type)) h+=gradUIHTML(a);
+  if(['spot','line','mur','poly','proj'].includes(a.type)){ h+='<div class="arow"><label>2 anneaux (double)</label><input type="checkbox" id="awRDbl" '+(a.ringDouble?'checked':'')+'></div>';
+    if(a.type==='line'||a.type==='mur')h+=colBtnHTML('awRingO','Anneau extérieur',a.ringColor||a.color||'#00e08f','ringColor')+(a.type==='mur'?colBtnHTML('awRingI','Anneau intérieur',a.color2||'#ffffff','color2'):'');
+    if(a.type==='proj')h+=colBtnHTML('awRingO','Anneau extérieur',a.ringOuter||a.color||'#00e08f','ringOuter')+colBtnHTML('awRingI','Anneau intérieur',a.ringInner||a.color||'#00e08f','ringInner'); }
+  if(['spot','line','mur','poly','proj'].includes(a.type)) h+='<div class="arow"><label>Style d\'anneau</label><select id="awRStyle">'+RING_STYLES.map(o=>'<option value="'+o[0]+'"'+((a.rstyle||'reticle')===o[0]?' selected':'')+'>'+o[1]+'</option>').join('')+'</select></div>';
+  if(a.type==='poly'){ const _pm=a.labelMode||'couche', _pb=(k,l)=>'<button type="button" data-plm="'+k+'" class="btn xs" style="padding:5px 2px'+(_pm===k?';background:#00e08f;color:#06210f;font-weight:800;border-color:#00e08f':'')+'">'+l+'</button>';
+    h+='<div class="arow"><label>✎ Écriture</label><input type="text" id="awPLabel" value="'+String(a.label||'').replace(/"/g,'&quot;')+'" placeholder="(vide)" style="width:130px"></div>'+fontTilesHTML('awPFontT',a.labelFont||'Bebas Neue')
+      +'<div class="arow" style="flex-direction:column;align-items:stretch;gap:4px"><label>Mode de l\'écriture</label><div id="awPMode" style="display:grid;grid-template-columns:repeat(3,1fr);gap:4px">'+_pb('couche','Couché')+_pb('debout','Debout')+_pb('camera','Face caméra')+'</div></div>'
+      +'<div class="arow"><label>Taille écriture</label><input type="range" id="awPLS" min="0.3" max="3" step="0.1" value="'+(a.labelSize||1)+'"></div>'+colBtnHTML('awPLC','Couleur écriture',a.labelColor||'#ffffff','labelColor')
+      +'<div class="hint" style="margin:-2px 0 6px">L\'écriture se place au centre du polygone et le suit ; glisse-la pour la déplacer.</div>'; }
   if(['spot','line','proj'].includes(a.type)) h+=colBtnHTML('awC2','Couleur 2',a.color2||'#ffffff','color2');
-  { const _wmin=(a.type==='ghost')?0.1:0.5, _wmax=(a.type==='ghost'||a.type==='vision')?5:3; h+='<div class="arow"><label>Épaisseur / taille</label><input type="range" id="awW" min="'+_wmin+'" max="'+_wmax+'" step="0.05" value="'+(a.w||1)+'"></div>'; }
+  { const _wmin=(a.type==='ghost')?0.1:(['zone','circle','poly','mur','zonef','circlef'].includes(a.type)?0:0.5), _wmax=(a.type==='ghost'||a.type==='vision')?5:3; h+='<div class="arow"><label>Épaisseur / taille</label><input type="range" id="awW" min="'+_wmin+'" max="'+_wmax+'" step="0.05" value="'+((['zone','circle','poly','zonef','circlef'].includes(a.type)&&a.strokeA===0)?0:(a.w||1))+'"></div>'; }
   h+='<div class="arow"><label>Opacité</label><input type="range" id="awO" min="0.1" max="1" step="0.05" value="'+(a.op==null?1:a.op)+'"></div>';
   if(['arrow','arrowc','arrow3d','darrow','dribble','run','line','mur','poly','zone','circle'].includes(a.type)) h+='<div class="arow"><label>📏 Afficher distance (m)</label><input type="checkbox" id="awMeas" '+(a.measure?'checked':'')+'></div><div class="hint" style="margin:-2px 0 6px">Utilise le calibrage du terrain. Sur ligne/polygone reliés à des joueurs, la distance suit leurs déplacements.</div>';
   if(['arrow','arrowc','arrow3d','darrow','dribble','run','line'].includes(a.type)) h+=_hudHTML(a,'DISTANCE');
@@ -11241,10 +11546,10 @@ function _aiwinParams0(){ const pr=document.getElementById('aiwPr'); if(!pr)retu
     h+='<div class="arow"><label>Obscurité extérieure</label><input type="range" id="awShadeA" min="0" max="0.95" step="0.02" value="'+(a.shadeA!=null?a.shadeA:0.62)+'"></div>';
     // Écriture DANS la zone terrain : texte simple (police + gras + contour), comme l'outil Texte.
     if(a.space==='field'){ h+='<div class="arow"><label>✎ Écriture</label><input type="text" id="awZLabel" value="'+String(a.label||'').replace(/"/g,'&quot;')+'" placeholder="(vide)" style="width:118px"></div>';
-      h+='<div class="arow"><label>Police</label><select id="awZFont">'+ANNO_FONTS.map(f=>'<option value="'+f[0]+'"'+((a.labelFont||'Montserrat')===f[0]?' selected':'')+'>'+f[1]+'</option>').join('')+'</select></div>';
+      h+=fontTilesHTML('awZFontT',a.labelFont||'Bebas Neue'); { const _lm=a.labelMode||'couche', _mb=(k,l)=>'<button type="button" data-zlm="'+k+'" class="btn xs" style="padding:5px 2px'+(_lm===k?';background:#00e08f;color:#06210f;font-weight:800;border-color:#00e08f':'')+'">'+l+'</button>'; h+='<div class="arow" style="flex-direction:column;align-items:stretch;gap:4px"><label>Mode de l\'écriture</label><div id="awZMode" style="display:grid;grid-template-columns:repeat(3,1fr);gap:4px">'+_mb('couche','Couché')+_mb('debout','Debout')+_mb('camera','Face caméra')+'</div></div><div class="hint" style="margin:-2px 0 6px">L\'écriture se place au centre de la zone ; glisse-la pour la déplacer (la zone ne bouge pas).</div>'; }
       h+='<div class="arow"><label>Gras</label><input type="checkbox" id="awZBold" '+(a.labelBold!==false?'checked':'')+'></div>';
       h+='<div class="arow"><label>Contour</label><input type="checkbox" id="awZOutline" '+(a.labelOutline!==false?'checked':'')+'></div>';
-      const _lr=(a.labelRot!=null?a.labelRot:0); h+='<div class="arow"><label>Orientation</label><select id="awZRot">'+[[0,'Suit la forme'],[45,'+45°'],[90,'90°'],[135,'+135°'],[180,'180°']].map(o=>'<option value="'+o[0]+'"'+(_lr===o[0]?' selected':'')+'>'+o[1]+'</option>').join('')+'</select></div>';
+      const _lr=(a.labelRot!=null?a.labelRot:0); h+='<div class="arow"><label>Orientation</label><select id="awZRot">'+[[0,'Auto (lisible)'],[45,'+45°'],[90,'90°'],[135,'+135°'],[180,'180°']].map(o=>'<option value="'+o[0]+'"'+(_lr===o[0]?' selected':'')+'>'+o[1]+'</option>').join('')+'</select></div>';
       h+='<div class="arow"><label>Taille écriture</label><input type="range" id="awZLS" min="0.4" max="3" step="0.1" value="'+(a.labelSize||1)+'"></div>';
       h+=colBtnHTML('awZLC','Couleur écriture',a.labelColor||'#ffffff','labelColor'); } }
   if(a.type==='mur') h+='<div class="arow"><label>Hauteur du mur</label><input type="range" id="awWallH" min="0.03" max="0.35" step="0.01" value="'+(a.wallH!=null?a.wallH:0.11)+'"></div>'
@@ -11255,7 +11560,7 @@ function _aiwinParams0(){ const pr=document.getElementById('aiwPr'); if(!pr)retu
     +'<div class="arow"><label>Opacité remplissage</label><input type="range" id="awFA" min="0" max="0.9" step="0.05" value="'+(a.fillA!=null?a.fillA:0.3)+'"></div>'
     +'<div class="arow"><label>Opacité contour</label><input type="range" id="awSA" min="0" max="1" step="0.05" value="'+(a.strokeA!=null?a.strokeA:0.9)+'"></div>';
   if(a.type==='text'){ h+='<div style="display:block;margin:8px 0 10px"><div style="font-size:12px;color:#bcd;margin-bottom:5px">Texte (clique dedans pour le modifier)</div><textarea id="awTx" rows="2" style="width:100%;box-sizing:border-box;min-height:48px;background:#0f1519;border:1px solid var(--accent);color:#fff;border-radius:6px;padding:6px;font-size:14px;resize:vertical">'+String(a.text||'').replace(/&/g,'&amp;').replace(/</g,'&lt;')+'</textarea></div>'
-    +'<div class="arow"><label>Police</label><select id="awTxFont">'+ANNO_FONTS.map(f=>'<option value="'+f[0]+'"'+((a.fontFamily||'Montserrat')===f[0]?' selected':'')+'>'+f[1]+'</option>').join('')+'</select></div>'
+    +fontTilesHTML('awTxFontT',a.fontFamily||'Montserrat')
     +'<div class="arow"><label>Gras</label><input type="checkbox" id="awTxBold" '+(a.bold!==false?'checked':'')+'></div>'
     +'<div class="arow"><label>Italique</label><input type="checkbox" id="awTxItal" '+(a.italic?'checked':'')+'></div>'
     +'<div class="arow"><label>Fond (encadré)</label><input type="checkbox" id="awTxBg" '+(a.bg?'checked':'')+'></div>'
@@ -11278,7 +11583,7 @@ function _aiwinParams0(){ const pr=document.getElementById('aiwPr'); if(!pr)retu
     } else { a.trk=null; a.trackId=null; a.manualLock=false; }
     save(); aiwinParams(); renderAiTimeline(); });
   bindColBtns(pr,(prop,v)=>{ a[prop]=v; save(); try{aiwinDraw();}catch(_){} });
-  B('awW','oninput',e=>{a.w=+e.target.value;save();}); B('awO','oninput',e=>{a.op=+e.target.value;save();});
+  B('awW','oninput',e=>{ const v=+e.target.value; a.w=Math.max(0.05,v); if(['zone','circle','poly','zonef','circlef'].includes(a.type)){ if(v<0.05){ if(a.strokeA!==0)a._sa0=(a.strokeA!=null?a.strokeA:0.9); a.strokeA=0; } else if(a.strokeA===0){ a.strokeA=(a._sa0>0?a._sa0:0.9); } } save(); try{aiwinDraw();}catch(_){} }); B('awO','oninput',e=>{a.op=+e.target.value;save();});
   B('awH','oninput',e=>{a.head=+e.target.value;save();});
   document.querySelectorAll('#aiwPr .dashbtn').forEach(b=>b.onclick=()=>{ a.dashStyle=b.dataset.ds; a.dash=(b.dataset.ds!=='plein'); document.querySelectorAll('#aiwPr .dashbtn').forEach(x=>x.classList.toggle('on',x===b)); save(); try{ aiwinDraw(); }catch(e){} });
   B('awOutlineW','oninput',e=>{a.outlineW=+e.target.value;save();});
@@ -11290,7 +11595,9 @@ function _aiwinParams0(){ const pr=document.getElementById('aiwPr'); if(!pr)retu
     save();try{aiwinDraw();}catch(_){}}); B('awShadeA','oninput',e=>{a.shadeA=+e.target.value;save();try{aiwinDraw();}catch(_){}});
   B('awRing','onchange',e=>{a.ring=e.target.checked;save();try{aiwinDraw();}catch(_){}});
   B('awZLabel','oninput',e=>{a.label=e.target.value;save();}); B('awZRot','onchange',e=>{a.labelRot=+e.target.value;save();}); B('awZLS','oninput',e=>{a.labelSize=+e.target.value;save();});
-  B('awZFont','onchange',e=>{a.labelFont=e.target.value;save();try{aiwinDraw();}catch(_){}}); B('awZBold','onchange',e=>{a.labelBold=e.target.checked;save();try{aiwinDraw();}catch(_){}}); B('awZOutline','onchange',e=>{a.labelOutline=e.target.checked;save();try{aiwinDraw();}catch(_){}}); B('awBeamTop','oninput',e=>{a.beamTop=+e.target.value;save();}); B('awBeamOp','oninput',e=>{a.beamOp=+e.target.value;save();}); B('awTx','oninput',e=>{a.text=e.target.value;save();try{aiwinDraw();}catch(_){}}); B('awFS','oninput',e=>{a.fontSize=+e.target.value;save();try{aiwinDraw();}catch(_){}}); B('awRot','oninput',e=>{a.rot=+e.target.value;save();try{aiwinDraw();}catch(_){}}); B('awTilt','oninput',e=>{a.tilt=+e.target.value;save();try{aiwinDraw();}catch(_){}});
+  B('awZFont','onchange',e=>{a.labelFont=e.target.value;save();try{aiwinDraw();}catch(_){}});
+  fontTilesWire('awZFontT',f=>{ a.labelFont=f; save(); try{aiwinDraw();}catch(_){} }); fontTilesWire('awTxFontT',f=>{ a.fontFamily=f; save(); try{aiwinDraw();}catch(_){} });
+  document.querySelectorAll('[data-zlm]').forEach(b=>b.onclick=()=>{ a.labelMode=b.dataset.zlm; save(); aiwinParams(); try{aiwinDraw();}catch(_){} }); B('awZBold','onchange',e=>{a.labelBold=e.target.checked;save();try{aiwinDraw();}catch(_){}}); B('awZOutline','onchange',e=>{a.labelOutline=e.target.checked;save();try{aiwinDraw();}catch(_){}}); B('awBeamTop','oninput',e=>{a.beamTop=+e.target.value;save();}); B('awBeamOp','oninput',e=>{a.beamOp=+e.target.value;save();}); B('awTx','oninput',e=>{a.text=e.target.value;save();try{aiwinDraw();}catch(_){}}); B('awFS','oninput',e=>{a.fontSize=+e.target.value;save();try{aiwinDraw();}catch(_){}}); B('awRot','oninput',e=>{a.rot=+e.target.value;save();try{aiwinDraw();}catch(_){}}); B('awTilt','oninput',e=>{a.tilt=+e.target.value;save();try{aiwinDraw();}catch(_){}});
   B('awTxFont','onchange',e=>{a.fontFamily=e.target.value;save();try{aiwinDraw();}catch(_){}}); B('awTxBold','onchange',e=>{a.bold=e.target.checked;save();try{aiwinDraw();}catch(_){}}); B('awTxItal','onchange',e=>{a.italic=e.target.checked;save();try{aiwinDraw();}catch(_){}}); B('awTxBg','onchange',e=>{a.bg=e.target.checked;save();try{aiwinDraw();}catch(_){}}); B('awTxOutline','onchange',e=>{a.outline=e.target.checked;save();try{aiwinDraw();}catch(_){}});
   B('awClr','onclick',()=>{ a.corr=[]; save(); aiwinParams(); renderAiTimeline(); });
   B('awPlayer','onchange',e=>{ const c=aiwin.cands[+e.target.value]; if(c){ a.trk=c.points; a.t0=vid.currentTime; a.corr=[]; save(); aiwinParams(); renderAiTimeline(); } });
@@ -11309,7 +11616,11 @@ function _aiwinParams0(){ const pr=document.getElementById('aiwPr'); if(!pr)retu
   B('awMeas','onchange',e=>{ a.measure=e.target.checked; if(!a.measure&&a.hud){ a.hud=false; } save(); try{aiwinDraw();}catch(_){} aiwinParams(); });
   B('awWave','onchange',e=>{ a.wave=e.target.checked; save(); }); B('awGrad','onchange',e=>{ a.grad=e.target.checked; save(); }); B('awGradA','oninput',e=>{ a.gradA=+e.target.value; save(); });
   B('awGArr','onchange',e=>{ a.arrow=e.target.checked; save(); try{aiwinDraw();}catch(_){} }); B('awGHide','onchange',e=>{ a.hideSrc=e.target.checked; save(); try{aiwinDraw();}catch(_){} });
-  aiWireStep('awDur',v=>{ a.dur=v; save(); try{aiwinDraw();}catch(_){} });
+  aiWireStep('awDur',v=>{ a.dur=v; save(); try{aiwinDraw();}catch(_){} }); gradUIWire(a);
+  B('awRStyle','onchange',e=>{ a.rstyle=e.target.value; save(); try{aiwinDraw();}catch(_){} }); B('awRDbl','onchange',e=>{ a.ringDouble=e.target.checked; save(); try{aiwinDraw();}catch(_){} });
+  { const _pl=document.getElementById('awPLabel'); if(_pl){ _pl.oninput=e=>{ a.label=e.target.value; save(); try{aiwinDraw();}catch(_){} }; _pl.onkeydown=e=>e.stopPropagation(); } }
+  fontTilesWire('awPFontT',f=>{ a.labelFont=f; save(); try{aiwinDraw();}catch(_){} }); B('awPLS','oninput',e=>{ a.labelSize=+e.target.value; save(); try{aiwinDraw();}catch(_){} });
+  document.querySelectorAll('[data-plm]').forEach(b=>b.onclick=()=>{ a.labelMode=b.dataset.plm; save(); aiwinParams(); try{aiwinDraw();}catch(_){} });
   { const _g=document.getElementById('awTStyle'); if(_g)_g.querySelectorAll('[data-ts]').forEach(b=>b.onclick=()=>{ const old=a.tstyle||'classique', nw=b.dataset.ts; if(!a.color||String(a.color).toLowerCase()===String(TRAIL_DEFCOL[old]||'').toLowerCase())a.color=TRAIL_DEFCOL[nw]; a.tstyle=nw; save(); aiwinParams(); try{aiwinDraw();}catch(_){} }); }
   B('awTW','oninput',e=>{ a.tw=+e.target.value; save(); try{aiwinDraw();}catch(_){} }); B('awTSm','oninput',e=>{ a.smooth=+e.target.value; save(); try{aiwinDraw();}catch(_){} }); B('awTGlow','onchange',e=>{ a.glow=e.target.checked; save(); try{aiwinDraw();}catch(_){} }); B('awTTaper','onchange',e=>{ a.taper=e.target.checked; save(); try{aiwinDraw();}catch(_){} }); B('awTLen','oninput',e=>{ a.tlen=+e.target.value; save(); try{aiwinDraw();}catch(_){} }); B('awTInt','oninput',e=>{ a.tint=+e.target.value; save(); try{aiwinDraw();}catch(_){} });
   B('awPtext','oninput',e=>{a.text=e.target.value;save();try{aiwinDraw();}catch(_){} try{ document.querySelectorAll('#awPStyleGrid .pstyle-ex').forEach(cv=>{ const cx=cv.getContext('2d'); cx.clearRect(0,0,150,46); drawPText(cx,75,33,1200,{text:a.text||'Joueur',pstyle:cv.dataset.st,color:a.color||'#fff',color2:a.color2||'#ffd23a',fs:1.05}); }); }catch(_){} }); B('awNum','oninput',e=>{a.num=+e.target.value;save();try{aiwinDraw();}catch(_){}});
@@ -11689,7 +12000,7 @@ async function aiRecomputeFollow(an,slot,fromT,seedX,seedY,seedBw,seedBh){ if(an
     setTimeout(poll,650); };
   poll();
 }
-const AIWIN_NAMES={tactique:'Mini-terrain',arrow:'Flèche',arrowc:'Arrondi',arrow3d:'Passe 3D',darrow:'Double',dribble:'Dribble',run:'Course',line:'Ligne',mur:'Mur',trace:'Trace',circle:'Zone ronde',zone:'Zone carré',poly:'Polygone',spot:'Anneau',proj:'Faisceau',num:'Numéro',ptext:'Texte joueur',speed:'Vitesse',offside:'Hors-jeu',rule:'Règle',chrono:'Chrono',vision:'Vision',ghost:'Fantôme',zoom:'Zoom',text:'Texte',shade:'Ombre',zonef:'Zone terrain',circlef:'Cercle terrain'};
+const AIWIN_NAMES={text3d:'Texte 3D',tactique:'Mini-terrain',arrow:'Flèche',arrowc:'Arrondi',arrow3d:'Passe 3D',darrow:'Double',dribble:'Dribble',run:'Course',line:'Ligne',mur:'Mur',trace:'Trace',circle:'Zone ronde',zone:'Zone carré',poly:'Polygone',spot:'Anneau',proj:'Faisceau',num:'Numéro',ptext:'Texte joueur',speed:'Vitesse',offside:'Hors-jeu',rule:'Règle',chrono:'Chrono',vision:'Vision',ghost:'Fantôme',zoom:'Zoom',text:'Texte',shade:'Ombre',zonef:'Zone terrain',circlef:'Cercle terrain'};
 // ===== TEMPS VIRTUEL (arrêts sur image insérés) : la timeline inclut la durée des gels ; la vidéo, elle, ne saute pas.
 function aiTotFrz(a){ let o=0; if(a&&a.aiFreezes)a.aiFreezes.forEach(f=>o+=(f.dur||3)); return o; }
 function aiFrzOffset(a,tr){ let o=0; if(a&&a.aiFreezes)a.aiFreezes.forEach(f=>{ if(f.t<tr-1e-4)o+=(f.dur||3); }); return o; }
