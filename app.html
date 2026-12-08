@@ -418,6 +418,7 @@ const I18N_TR = {
   "❌ Vidéo sur le serveur incomplète — clique « 🎬 Recharger la vidéo » puis relance.":"❌ Video on the server is incomplete — click “🎬 Reload the video” then run again.",
   "➕ Suivi lancé (encadré manuel).":"➕ Tracking started (manual box).",
   "➰ Effacer le parcours (cette frame)":"➰ Clear the path (this frame)",
+  "Parcours de cette frame effacé.":"Path cleared on this frame.",
   "⬇️ Préparation de la vidéo…":"⬇️ Preparing the video…",
   "🅣 Clip texte de 3 s ajouté — édite le texte à droite, glisse les bords pour la durée.":"🅣 3 s text clip added — edit the text on the right, drag the edges for the duration.",
   "🎙 Enregistrement de la voix… appuie sur V pour arrêter.":"🎙 Recording voice… press V to stop.",
@@ -979,6 +980,10 @@ const I18N_TR = {
   "↩︎ Annuler dernier":"↩︎ Undo last",
   "↩︎ Effacer dernier point":"↩︎ Erase last point",
   "↩︎ Effacer le dernier point":"↩︎ Erase the last point",
+  "↩︎ Effacer le dernier tracé":"↩︎ Erase the last stroke",
+  "↶ Annuler":"↶ Undo",
+  "Annuler (⌘Z)":"Undo (⌘Z)",
+  "📍 Revenir au point de départ":"📍 Back to the starting point",
   "↺ Restaurer page vierge":"↺ Restore blank page",
   "↺ Restaurer tous les raccourcis par défaut":"↺ Restore all default shortcuts",
   "↺ Réinitialiser":"↺ Reset",
@@ -1343,6 +1348,7 @@ const I18N_TR = {
   "❌ Vidéo sur le serveur incomplète — clique « 🎬 Recharger la vidéo » puis relance.":"❌ El vídeo en el servidor está incompleto — pulsa «🎬 Recargar el vídeo» y vuelve a ejecutar.",
   "➕ Suivi lancé (encadré manuel).":"➕ Seguimiento iniciado (recuadro manual).",
   "➰ Effacer le parcours (cette frame)":"➰ Borrar el recorrido (este fotograma)",
+  "Parcours de cette frame effacé.":"Recorrido de este fotograma borrado.",
   "⬇️ Préparation de la vidéo…":"⬇️ Preparando el vídeo…",
   "🅣 Clip texte de 3 s ajouté — édite le texte à droite, glisse les bords pour la durée.":"🅣 Clip de texto de 3 s añadido — edita el texto a la derecha, arrastra los bordes para la duración.",
   "🎙 Enregistrement de la voix… appuie sur V pour arrêter.":"🎙 Grabando voz… pulsa V para detener.",
@@ -1904,6 +1910,10 @@ const I18N_TR = {
   "↩︎ Annuler dernier":"↩︎ Deshacer último",
   "↩︎ Effacer dernier point":"↩︎ Borrar último punto",
   "↩︎ Effacer le dernier point":"↩︎ Borrar el último punto",
+  "↩︎ Effacer le dernier tracé":"↩︎ Borrar el último trazo",
+  "↶ Annuler":"↶ Deshacer",
+  "Annuler (⌘Z)":"Deshacer (⌘Z)",
+  "📍 Revenir au point de départ":"📍 Volver al punto de partida",
   "↺ Restaurer page vierge":"↺ Restaurar página en blanco",
   "↺ Restaurer tous les raccourcis par défaut":"↺ Restaurar todos los atajos por defecto",
   "↺ Réinitialiser":"↺ Restablecer",
@@ -6527,14 +6537,15 @@ function gradUIWire(a){ gradBarWire('awGrad',()=>a,col=>{ save(); try{aiwinDraw(
    ruban 3D de A à B qui monte (hauteur en m) puis redescend ; la pointe est posée dans le plan du ruban, donc
    presque invisible quand la passe part vers le fond ou vers la caméra. Ruban « à plat » par défaut. */
 const _r3Cache={k:'',cam:null};
-function _r3Cam(Hn,W,H){ const _fh=(typeof aiwin!=='undefined'&&aiwin&&aiwin._board&&window._r3FHint)?window._r3FHint:0; const k=Hn.join(',')+'|'+W+'x'+H+'|'+_fh; if(_r3Cache.k===k)return _r3Cache.cam;
-  const cx=W/2,cy=H/2; const P=[Hn[0]*W-cx*Hn[6],Hn[1]*W-cx*Hn[7],Hn[2]*W-cx*Hn[8],Hn[3]*H-cy*Hn[6],Hn[4]*H-cy*Hn[7],Hn[5]*H-cy*Hn[8],Hn[6],Hn[7],Hn[8]];
+function _r3HKey(H){ return H.map(v=>Math.round((+v)*1e6)).join(','); }
+function _r3Cam(Hn,W,H){ const _hn=(typeof aiwin!=='undefined'&&aiwin&&aiwin._board&&window._r3HintMap)?window._r3HintMap[_r3HKey(Hn)]:null; const _fh=_hn?_hn.f:0; const k=Hn.join(',')+'|'+W+'x'+H+'|'+(_hn?1:0); if(_r3Cache.k===k)return _r3Cache.cam;
+  const cx=_hn?_hn.ppx*W:W/2, cy=_hn?_hn.ppy*H:H/2; const P=[Hn[0]*W-cx*Hn[6],Hn[1]*W-cx*Hn[7],Hn[2]*W-cx*Hn[8],Hn[3]*H-cy*Hn[6],Hn[4]*H-cy*Hn[7],Hn[5]*H-cy*Hn[8],Hn[6],Hn[7],Hn[8]];
   const f2a=-(P[0]*P[1]+P[3]*P[4])/(P[6]*P[7]), f2b=(P[1]*P[1]+P[4]*P[4]-P[0]*P[0]-P[3]*P[3])/(P[6]*P[6]-P[7]*P[7]); const fs=[f2a,f2b].filter(v=>v>0&&isFinite(v)); const f=_fh?_fh*W:Math.sqrt(fs.length?fs.reduce((x,y)=>x+y,0)/fs.length:W*W);
   const col=i=>[P[i]/f,P[3+i]/f,P[6+i]], h1=col(0),h2=col(1),h3=col(2), n=v=>Math.hypot(v[0],v[1],v[2]), lam=2/(n(h1)+n(h2));
   const r1=h1.map(v=>v*lam), r2=h2.map(v=>v*lam), t=h3.map(v=>v*lam); let r3=[r1[1]*r2[2]-r1[2]*r2[1],r1[2]*r2[0]-r1[0]*r2[2],r1[0]*r2[1]-r1[1]*r2[0]];
   const prj=(x,y,z,R)=>{ const X0=x*r1[0]+y*r2[0]+z*R[0]+t[0], X1=x*r1[1]+y*r2[1]+z*R[1]+t[1], X2=x*r1[2]+y*r2[2]+z*R[2]+t[2]; if(Math.abs(X2)<1e-9)return null; return [f*X0/X2+cx, f*X1/X2+cy]; };
   const g=prj(52.5,34,0,r3), u=prj(52.5,34,1,r3); if(g&&u&&u[1]>g[1])r3=r3.map(v=>-v);
-  const cam={f,P:(x,y,z)=>prj(x,y,z,r3),r1,r2,r3,t}; if(!isFinite(f))return null; _r3Cache.k=k; _r3Cache.cam=cam; return cam; }
+  const cam={f,cx,cy,P:(x,y,z)=>prj(x,y,z,r3),r1,r2,r3,t}; if(!isFinite(f))return null; _r3Cache.k=k; _r3Cache.cam=cam; return cam; }
 function _r3Hex(h,a){ try{ const n=parseInt(String(h).replace('#','').slice(0,6),16); return 'rgba('+(n>>16&255)+','+(n>>8&255)+','+(n&255)+','+a+')'; }catch(e){ return 'rgba(255,255,255,'+a+')'; } }
 // dessine la flèche ; renvoie false si pas de calibrage (on retombe alors sur la flèche 3D classique)
 // arrêt sur image : l'image figée n'a pas de calibrage à elle -> on prend celui du clip à l'instant de l'arrêt
@@ -9355,7 +9366,7 @@ function boardProjCorners(cam,dw,dh){ cam=cam||boardDefCam();
   let minx=1e9,maxx=-1e9,miny=1e9,maxy=-1e9; let fitPts=pr; try{ const _sa=(typeof aiwin!=='undefined'&&aiwin&&aiwin.action&&aiwin.action._stadium); if(false&&_sa&&_sa.on){ const m=31/68, hz=14/68; fitPts=pr.slice(); [[-hw-m,-hh-m],[hw+m,-hh-m],[hw+m,hh+m],[-hw-m,hh+m]].forEach(p=>{ [0,hz].forEach(h=>{ const x1=p[0]*cyw-p[1]*syw, y1=p[0]*syw+p[1]*cyw; const y2=y1*cp-h*sp, z2=y1*sp+h*cp; const dp=Math.max(0.3,D-z2); fitPts.push([x1/dp,y2/dp]); }); }); } }catch(e){}
   fitPts.forEach(p=>{minx=Math.min(minx,p[0]);maxx=Math.max(maxx,p[0]);miny=Math.min(miny,p[1]);maxy=Math.max(maxy,p[1]);});
   const w=(maxx-minx)||1e-3, h=(maxy-miny)||1e-3, ccx=(minx+maxx)/2, ccy=(miny+maxy)/2;
-  const s0=Math.min(dw*0.9/w, dh*0.9/h), s=s0*zoom, cx=dw/2, cy=dh/2; try{ window._r3FHint=(pitch<0.08)?s/dw:null; }catch(e){}
+  const s0=Math.min(dw*0.9/w, dh*0.9/h), s=s0*zoom, cx=dw/2, cy=dh/2; try{ window._r3Hint={f:s/dw, ppx:(cx-ccx*s0)/dw+panX, ppy:(cy-ccy*s0)/dh+panY}; }catch(e){}
   return pr2.map(p=>[ (cx+p[0]*s-ccx*s0)/dw + panX, (cy+p[1]*s-ccy*s0)/dh + panY ]); }
 // Installe (ou met à jour si la vue/taille a changé) la « calibration » du board : aucune vidéo, aucun calibrage terrain requis.
 // ===== CAMÉRA du board : chaque image clé possède sa caméra (vue + zoom + pan + angle + perspective).
@@ -9372,13 +9383,13 @@ function boardSegAt(T){ const ks=boardFrames(); const n=ks.length; if(n<=0)retur
 function boardCamEase(f){ const t=Math.max(0,Math.min(1,(f-0.55)/0.32)); return t*t*(3-2*t); }   // maintient l'angle de la frame, puis bascule RAPIDE vers la frame suivante
 function boardCornersAt(T,dw,dh){ const ks=boardFrames(); if(!ks.length)return boardCornersFor(boardDefCam(),dw,dh); { const _cs=boardCornersSteps(T,dw,dh); if(_cs)return _cs; } if(ks.length===1)return boardCornersFor(ks[0].cam||boardDefCam(),dw,dh);
   const s=boardSegAt(T); const cf=boardCamEase(s.frac); if(cf<=0)return boardCornersFor(ks[s.i].cam||boardDefCam(),dw,dh); if(cf>=1)return boardCornersFor((ks[s.i+1]||ks[s.i]).cam||boardDefCam(),dw,dh);
-  const A=boardCornersFor(ks[s.i].cam||boardDefCam(),dw,dh), B=boardCornersFor((ks[s.i+1]||ks[s.i]).cam||boardDefCam(),dw,dh);
-  return A.map((p,i)=>[p[0]+(B[i][0]-p[0])*cf, p[1]+(B[i][1]-p[1])*cf]); }
+  return boardCornersFor(_camLerp(ks[s.i].cam,(ks[s.i+1]||ks[s.i]).cam,cf),dw,dh); }
 function boardEnsureCalib(){ const a=aiwin&&aiwin.action; if(!a||!aiwin._board)return; const r=aiwin._rect; if(!r||!r.dw)return;
-  const T=aiwin._boardT||0; const C=[[0,0],[105,0],[105,68],[0,68]]; const corners=boardCornersAt(T,r.dw,r.dh);
+  const T=aiwin._boardT||0; const C=[[0,0],[105,0],[105,68],[0,68]]; const corners=boardCornersAt(T,r.dw,r.dh); const _hint=window._r3Hint;
   const key=Math.round(r.dw)+'x'+Math.round(r.dh)+'|'+corners.map(p=>Math.round(p[0]*2000)+','+Math.round(p[1]*2000)).join(';');
   if(a._bcKey===key && a.calibs && a.calibs.length)return; a._bcKey=key;
   a.calibs=[{t:0,manual:true,pts:null,Hf2i:solveHN(C,corners),Hi2f:solveHN(corners,C)}];
+  try{ const m=window._r3HintMap=window._r3HintMap||{}; const ks=Object.keys(m); if(ks.length>400)ks.slice(0,200).forEach(k=>delete m[k]); if(_hint)m[_r3HKey(a.calibs[0].Hf2i)]=_hint; }catch(e){}
   if(typeof aiwin!=='undefined')aiwin._hc=null;
 }
 // ===== TABLEAU TACTIQUE v2 : points caméra DANS une frame, stade (gradins, toit, clôture, ciel), tracés lissés =====
@@ -9398,6 +9409,8 @@ function boardSmoothPath(P){ try{ const lv=boardSmoothLevel(); if(!P||P.length<3
 function boardCamPts(i){ const ks=boardFrames(); const k=ks[i]; if(!k)return []; const d=k.dur||2; const base={t:0,mv:0,cam:k.cam||boardDefCam()};
   const st=(k.camSteps||[]).slice().sort((a,b)=>a.t-b.t).map(z=>({t:Math.max(0,Math.min(d,z.t)),mv:(z.mv!=null?z.mv:0.8),cam:z.cam}));
   return [base].concat(st); }
+function _camLerp(A,B,f){ A=A||boardDefCam(); B=B||boardDefCam(); const pa=(A.pitch!=null?A.pitch:boardViewPitch(A.view)), pb=(B.pitch!=null?B.pitch:boardViewPitch(B.view)); const L=(k,d)=>{ const a=(A[k]!=null?A[k]:d), b=(B[k]!=null?B[k]:d); return a+(b-a)*f; };
+  const za=Math.max(0.05,A.zoom||1), zb=Math.max(0.05,B.zoom||1); return Object.assign({},(f<0.5?A:B),{pitch:pa+(pb-pa)*f, rot:L('rot',0), zoom:za*Math.pow(zb/za,f), fx:L('fx',0), fy:L('fy',0), panX:L('panX',0), panY:L('panY',0)}); }
 function _bcLerp(A,B,f){ return A.map((p,i)=>[p[0]+(B[i][0]-p[0])*f,p[1]+(B[i][1]-p[1])*f]); }
 function _bcSmooth(f){ f=Math.max(0,Math.min(1,f)); return f*f*(3-2*f); }
 // coins du terrain à l'instant T quand la frame a des points caméra (sinon null -> comportement d'origine)
@@ -9405,7 +9418,7 @@ function boardCornersSteps(T,dw,dh){ const ks=boardFrames(); if(!ks.length)retur
   const d=k.dur||2, tin=s.frac*d, P=boardCamPts(s.i), nxt=ks[s.i+1];
   const pts=P.slice(); if(nxt){ const lt=pts[pts.length-1].t; pts.push({t:d,mv:Math.max(0.05,Math.min(0.9,(d-lt)*0.45)),cam:nxt.cam||boardDefCam()}); }
   const C=cam=>boardCornersFor(cam||boardDefCam(),dw,dh);
-  for(let j=1;j<pts.length;j++){ const cur=pts[j],prev=pts[j-1]; if(tin<=cur.t){ const st=Math.max(prev.t,cur.t-cur.mv); if(tin<=st)return C(prev.cam); return _bcLerp(C(prev.cam),C(cur.cam),_bcSmooth((tin-st)/Math.max(1e-3,cur.t-st))); } }
+  for(let j=1;j<pts.length;j++){ const cur=pts[j],prev=pts[j-1]; if(tin<=cur.t){ const st=Math.max(prev.t,cur.t-cur.mv); if(tin<=st)return C(prev.cam); return C(_camLerp(prev.cam,cur.cam,_bcSmooth((tin-st)/Math.max(1e-3,cur.t-st)))); } }
   return C(pts[pts.length-1].cam); }
 // --- stade ---
 function boardStad(){ const a=aiwin.action; if(!a._stadium)a._stadium={on:false,roof:true,seats:true,fence:true,grass:'#43a651',seatA:'#FFD400',seatB:'#4C4C4C',sky:'night'}; return a._stadium; }
@@ -9781,7 +9794,7 @@ function boardGoalHit(nx,ny){ try{ const a=aiwin.action; const H=Hf2iAt(a,0); co
   const r1=cm.r1,r2=cm.r2,r3=cm.r3,t=cm.t,f=cm.f; const dot=(u,v)=>u[0]*v[0]+u[1]*v[1]+u[2]*v[2];
   const M=[[r1[0],r2[0],r3[0]],[r1[1],r2[1],r3[1]],[r1[2],r2[2],r3[2]]]; const det=M[0][0]*(M[1][1]*M[2][2]-M[1][2]*M[2][1])-M[0][1]*(M[1][0]*M[2][2]-M[1][2]*M[2][0])+M[0][2]*(M[1][0]*M[2][1]-M[1][1]*M[2][0]); if(Math.abs(det)<1e-12)return null;
   const I=[[(M[1][1]*M[2][2]-M[1][2]*M[2][1])/det,(M[0][2]*M[2][1]-M[0][1]*M[2][2])/det,(M[0][1]*M[1][2]-M[0][2]*M[1][1])/det],[(M[1][2]*M[2][0]-M[1][0]*M[2][2])/det,(M[0][0]*M[2][2]-M[0][2]*M[2][0])/det,(M[0][2]*M[1][0]-M[0][0]*M[1][2])/det],[(M[1][0]*M[2][1]-M[1][1]*M[2][0])/det,(M[0][1]*M[2][0]-M[0][0]*M[2][1])/det,(M[0][0]*M[1][1]-M[0][1]*M[1][0])/det]];
-  const mul=v=>[dot(I[0],v),dot(I[1],v),dot(I[2],v)]; const C=mul(t).map(v=>-v); const q=[(nx*W-W/2)/f,(ny*Hh-Hh/2)/f,1]; const D=mul(q);
+  const mul=v=>[dot(I[0],v),dot(I[1],v),dot(I[2],v)]; const C=mul(t).map(v=>-v); const q=[(nx*W-(cm.cx!=null?cm.cx:W/2))/f,(ny*Hh-(cm.cy!=null?cm.cy:Hh/2))/f,1]; const D=mul(q);
   const gz=(Math.abs(D[2])>1e-9)?-C[2]/D[2]:Infinity; const G=gz>0?[C[0]+gz*D[0],C[1]+gz*D[1]]:null;   // point au sol visé
   let best=null; [[0,-1],[105,1]].forEach(([gx,dir])=>{ if(Math.abs(D[0])<1e-9)return; const sx=(gx-C[0])/D[0]; if(!(sx>0))return; const Y=C[1]+sx*D[1], Z=C[2]+sx*D[2];
     if(Y<34-3.66-0.45||Y>34+3.66+0.45||Z<-0.2||Z>2.44+0.4)return; if(G&&((G[0]-gx)*dir<0))return;   // le sol visé doit être DERRIÈRE la ligne
@@ -9944,22 +9957,34 @@ function boardContextMenu(ev){ const cvt=document.getElementById('aiwcv'); if(!c
   boardHideCtx(); const m=document.createElement('div'); m.id='boardCtx'; m.style.cssText='position:fixed;z-index:200;background:#12181c;border:1px solid var(--line);border-radius:10px;padding:6px;box-shadow:0 14px 40px #000c;display:flex;flex-direction:column;gap:3px;min-width:190px';
   const mk=(lbl,fn,danger)=>{ const b=document.createElement('button'); b.className='btn sm'+(danger?' danger':''); b.textContent=lbl; b.style.cssText='width:100%;text-align:left'; b.onmousedown=e=>{ e.preventDefault(); e.stopPropagation(); }; b.onclick=(e)=>{ e.preventDefault(); e.stopPropagation(); boardHideCtx(); fn(); }; return b; };
   m.appendChild(mk('🗑 Supprimer le dessin',()=>boardDeleteAnno(hit),true));
+  if(boardHasPath(hit))m.appendChild(mk('📍 Revenir au point de départ',()=>boardBackToStart(hit)));
   m.appendChild(mk('➰ Effacer le parcours (cette frame)',()=>boardClearPathFrame(hit,aiwin._boardKey||0)));
   m.appendChild(mk('🧹 Effacer TOUT le parcours (toutes frames)',()=>boardClearPath(hit)));
   m.appendChild(mk('⧉ Dupliquer',()=>boardDuplicate(hit)));
   document.body.appendChild(m); const mw=m.offsetWidth,mh=m.offsetHeight; m.style.left=Math.min(window.innerWidth-mw-6,ev.clientX)+'px'; m.style.top=Math.min(window.innerHeight-mh-6,ev.clientY)+'px';
   setTimeout(()=>{ const outside=(e)=>{ if(!(e.target.closest&&e.target.closest('#boardCtx'))){ boardHideCtx(); document.removeEventListener('mousedown',outside,true); } }; document.addEventListener('mousedown',outside,true); },0); }
+function boardUndoSnap(){ const a=aiwin.action; return JSON.stringify({a:a.aiAnnos||[],k:a._keys||[]}); }
+function boardUndoReset(){ try{ window._bUndo={act:aiwin.action,stack:[],last:boardUndoSnap(),t:0}; boardUndoBtn(); }catch(e){ window._bUndo=null; } }
+function boardUndoTrack(){ if(window._bUndoBusy)return; if(!(typeof aiwin!=='undefined'&&aiwin&&aiwin._board&&aiwin.open&&aiwin.action))return; const U=window._bUndo; if(!U||U.act!==aiwin.action){ boardUndoReset(); return; }
+  const snap=boardUndoSnap(); if(snap===U.last)return; const now=Date.now(); if(now-U.t>350){ U.stack.push(U.last); if(U.stack.length>80)U.stack.shift(); } U.last=snap; U.t=now; boardUndoBtn(); }
+function boardUndoBtn(){ const b=document.getElementById('aiwBoardUndo'); if(b){ const U=window._bUndo; b.disabled=!(U&&U.stack&&U.stack.length); b.style.opacity=b.disabled?'.45':'1'; } }
+function boardUndo(){ const U=window._bUndo; const a=aiwin&&aiwin.action; if(!U||!a||U.act!==a||!U.stack.length)return; const prev=U.stack.pop(); const o=JSON.parse(prev);
+  a.aiAnnos=o.a; a._keys=o.k; U.last=prev; U.t=0; aiwin.sel=null; aiwin.selMulti=[]; const n=(a._keys||[]).length; if((aiwin._boardKey||0)>n-1)aiwin._boardKey=Math.max(0,n-1);
+  window._bUndoBusy=true; try{ save(); }catch(e){} window._bUndoBusy=false;
+  try{ aiwinParams(); }catch(e){} try{ renderBoardTL(); }catch(e){} try{ aiwinDraw(); }catch(e){} boardUndoBtn(); }
+(function(){ const _sv=save; save=function(){ try{ boardUndoTrack(); }catch(e){} return _sv.apply(this,arguments); }; })();
 function boardClearPathFrame(an,fi){ boardEnsureFk(an); const g=an._fk[fi]?JSON.parse(JSON.stringify(an._fk[fi])):boardGeomOf(an); delete g._path; delete g._segStarts; delete g._vp;
-  // ON OUBLIE LE DÉPART : la position actuelle (B) devient la position sur CETTE frame ET toutes les précédentes,
-  // + le point de départ (_start). Ainsi, à la lecture, l'objet reste sur B et ne glisse plus depuis A.
-  const gb=JSON.parse(JSON.stringify(g));
-  for(let i=0;i<=fi&&i<an._fk.length;i++){ an._fk[i]=JSON.parse(JSON.stringify(gb)); }
-  an._start=JSON.parse(JSON.stringify(gb));
-  boardMarkSet(an,fi); boardPropagate(an,fi); try{save();}catch(e){} aiBar('Parcours effacé — l\'objet reste sur ce point (départ oublié).'); setTimeout(aiBarHide,1900); try{aiwinDraw();}catch(e){} }
-function boardEraseLastSeg(an){ const fi=aiwin._boardKey||0; boardEnsureFk(an); const g=an._fk[fi]; if(!g||!g._path||g._path.length<2){ return; } const segs=g._segStarts||[0];
+  // Les frames précédentes ne bougent pas : sur CETTE frame, l'objet revient là où il était au début de la frame.
+  const gb=boardPathStartGeom(an,fi); delete gb._segStarts;
+  an._fk[fi]=gb; if(fi===0)an._start=JSON.parse(JSON.stringify(gb));
+  boardMarkSet(an,fi); boardPropagate(an,fi); try{save();}catch(e){} aiBar('Parcours de cette frame effacé.'); setTimeout(aiBarHide,1900); try{aiwinDraw();}catch(e){} }
+function boardPathStartGeom(an,fi){ boardEnsureFk(an); const g=an._fk[fi]; if(g&&g._path&&g._path.length>=2){ const p0=g._path[0], a=boardGeomAnchorF(g)||g._path[g._path.length-1]; return boardTranslateGeom(g, p0[0]-a[0], p0[1]-a[1]); } const s0=JSON.parse(JSON.stringify(boardSegStart(an,fi))); delete s0._path; delete s0._segStarts; delete s0._vp; return s0; }
+function boardBackToStart(an){ const fi=aiwin._boardKey||0; const ng=boardPathStartGeom(an,fi); delete ng._segStarts; an._fk[fi]=ng; if(fi===0)an._start=JSON.parse(JSON.stringify(ng)); try{ if(typeof boardSetGeom==='function')boardSetGeom(an,JSON.parse(JSON.stringify(ng))); }catch(e){} boardMarkSet(an,fi); boardPropagate(an,fi); try{save();}catch(e){} try{aiwinDraw();}catch(e){} try{aiwinParams();}catch(e){} }
+function boardHasPath(an){ try{ const fi=aiwin._boardKey||0; boardEnsureFk(an); const g=an._fk[fi]; return !!(g&&g._path&&g._path.length>=2); }catch(e){ return false; } }
+function boardEraseLastSeg(an){ const fi=aiwin._boardKey||0; boardEnsureFk(an); const g=an._fk[fi]; if(!g||!g._path||g._path.length<2){ return false; } const segs=g._segStarts||[0];
   if(segs.length>1){ const cut=segs[segs.length-1]; const newPath=g._path.slice(0,cut+1); segs.pop(); const g0=boardSegStart(an,fi), p0=newPath[0], plast=newPath[newPath.length-1]; const ng=boardTranslateGeom(g0, plast[0]-p0[0], plast[1]-p0[1]); ng._path=newPath; ng._segStarts=segs; an._fk[fi]=ng; }
-  else { const g2=JSON.parse(JSON.stringify(an._fk[fi])); delete g2._path; delete g2._segStarts; delete g2._vp; for(let i=0;i<=fi&&i<an._fk.length;i++)an._fk[i]=JSON.parse(JSON.stringify(g2)); an._start=JSON.parse(JSON.stringify(g2)); }
-  boardMarkSet(an,fi); boardPropagate(an,fi); try{save();}catch(e){} try{aiwinDraw();}catch(e){} }
+  else { const g2=JSON.parse(JSON.stringify(boardSegStart(an,fi))); delete g2._path; delete g2._segStarts; delete g2._vp; an._fk[fi]=g2; }
+  boardMarkSet(an,fi); boardPropagate(an,fi); try{save();}catch(e){} try{aiwinDraw();}catch(e){} return true; }
 function boardDrawDrag(tool,ev,toN,nx,ny){ const a=aiwin.action; const F0=boardS2F(nx,ny); if(!F0){ aiBar('Clique à l\'intérieur du terrain.'); setTimeout(aiBarHide,1600); return; } const an=mkAnno(tool); an.space='player'; delete an.trk; delete an.follow;
   if(BOARD_ARROW_TYPES.includes(tool)){ an._birth=aiwin._boardKey||0; if(an.deploy==null)an.deploy=0; }
   if(tool==='line')an.Fpts=[[F0[0],F0[1]],[F0[0],F0[1]]];
@@ -10061,7 +10086,7 @@ function b3Cam(B,dw,dh){ const H=Hf2iAt(aiwin.action,0); if(!H)return null; cons
   const T=B.T, r1=cm.r1, r2=cm.r2, r3=cm.r3, t=cm.t, f=cm.f, n=0.5, fa=3000;
   const V=new T.Matrix4().set(r1[0],r3[0],r2[0],t[0], -r1[1],-r3[1],-r2[1],-t[1], -r1[2],-r3[2],-r2[2],-t[2], 0,0,0,1);
   B.cam.matrixWorldInverse.copy(V); B.cam.matrixWorld.copy(V).invert();
-  B.cam.projectionMatrix.set(2*f/dw,0,0,0, 0,2*f/dh,0,0, 0,0,-(fa+n)/(fa-n),-2*fa*n/(fa-n), 0,0,-1,0); B.cam.projectionMatrixInverse.copy(B.cam.projectionMatrix).invert();
+  const _ox=2*((cm.cx!=null?cm.cx:dw/2)/dw)-1, _oy=1-2*((cm.cy!=null?cm.cy:dh/2)/dh); B.cam.projectionMatrix.set(2*f/dw,0,-_ox,0, 0,2*f/dh,-_oy,0, 0,0,-(fa+n)/(fa-n),-2*fa*n/(fa-n), 0,0,-1,0); B.cam.projectionMatrixInverse.copy(B.cam.projectionMatrix).invert();
   return cm; }
 function board3DDraw(c,dw,dh){ const sty=b3Style(); if(!sty||!window.THREE)return false; const B=b3Init(); const cm=b3Cam(B,dw,dh); if(!cm)return false; B.cm=cm;
   if(B.w!==Math.round(dw)||B.h!==Math.round(dh)){ B.w=Math.round(dw); B.h=Math.round(dh); B.r.setSize(B.w,B.h,false); }
@@ -10816,7 +10841,9 @@ function openAiWin(a,cands){ try{ (a&&a.aiAnnos||[]).forEach(o=>{ if(o&&o.type==
     ['aiwCal','aiwFreezeTop','aiwSpace','aiwValid','aiwTab_fix','aiwTab_map'].forEach(id=>{const e=document.getElementById(id); if(e)e.style.display='none';});
     { const cst=document.getElementById('aiwCalSt'); if(cst)cst.style.display='none'; }
     // Bouton ENREGISTRER : nomme le tableau + génère l'aperçu + l'ajoute à la bibliothèque globale.
-    { const st0=document.getElementById('aiwStop'); if(st0&&st0.parentNode&&!document.getElementById('aiwSaveBoard')){ const sb=document.createElement('button'); sb.id='aiwSaveBoard'; sb.className='btn sm acc'; sb.textContent='💾 Enregistrer'; sb.title='Enregistrer ce tableau dans la bibliothèque (nom + aperçu)'; sb.onclick=async()=>{ const cur=(aiwin.action&&aiwin.action.name)||'Tableau tactique'; const nm=prompt('Nom du tableau tactique :',cur); if(nm==null)return; sb.disabled=true; try{ await boardLibSaveCurrent((nm.trim()||cur)); }finally{ sb.disabled=false; } }; st0.parentNode.insertBefore(sb,st0); } }
+    { const st0=document.getElementById('aiwStop'); if(st0&&st0.parentNode&&!document.getElementById('aiwSaveBoard')){ const sb=document.createElement('button'); sb.id='aiwSaveBoard'; sb.className='btn sm acc'; sb.textContent='💾 Enregistrer'; sb.title='Enregistrer ce tableau dans la bibliothèque (nom + aperçu)'; sb.onclick=async()=>{ const cur=(aiwin.action&&aiwin.action.name)||'Tableau tactique'; const nm=prompt('Nom du tableau tactique :',cur); if(nm==null)return; sb.disabled=true; try{ await boardLibSaveCurrent((nm.trim()||cur)); }finally{ sb.disabled=false; } }; st0.parentNode.insertBefore(sb,st0); }
+      if(st0&&st0.parentNode&&!document.getElementById('aiwBoardUndo')){ const ub=document.createElement('button'); ub.id='aiwBoardUndo'; ub.className='btn sm'; ub.textContent='↶ Annuler'; ub.title='Annuler (⌘Z)'; ub.onclick=()=>boardUndo(); const sbb=document.getElementById('aiwSaveBoard'); st0.parentNode.insertBefore(ub,sbb||st0); }
+      try{ boardUndoReset(); }catch(e){} }
     // Arrêter -> confirmation, ENREGISTRE l'aperçu dans la bibliothèque, puis retour à l'accueil.
     { const st=document.getElementById('aiwStop'); if(st){ st.textContent='⛔ Quitter'; st.title='Quitter et revenir à l\'accueil'; st.onclick=async()=>{ if(confirm('Êtes-vous sûr de vouloir quitter le Tableau tactique et revenir à l\'accueil ? (Ton travail reste enregistré.)')){ try{ const a=aiwin.action; if(a&&(a._libId||(a.aiAnnos&&a.aiAnnos.length))){ await boardLibSaveCurrent(a.name||'Tableau tactique',true); } }catch(e){} try{save();}catch(e){} try{closeAiWin();}catch(e){} try{ if(typeof navTo==='function')navTo('home'); else { const h=document.getElementById('home'); if(h)h.classList.remove('hidden'); } }catch(e){} } }; } }
     // Rendre -> menu : exporter une vidéo (choix du dossier) OU ajouter au Montage.
@@ -10825,8 +10852,10 @@ function openAiWin(a,cands){ try{ (a&&a.aiAnnos||[]).forEach(o=>{ if(o&&o.type==
     const stage=w.querySelector('.stage'); if(stage&&!document.getElementById('boardConfirm')){ stage.style.position='relative'; const cb=document.createElement('button'); cb.id='boardConfirm'; cb.className='btn sm acc'; cb.textContent='✓ Confirmer'; cb.title='Terminer le placement (Échap)'; cb.style.cssText='position:absolute;top:10px;left:10px;z-index:40;display:none;box-shadow:0 3px 12px #000a'; cb.onmousedown=ev=>{ ev.preventDefault(); ev.stopPropagation(); }; cb.onclick=ev=>{ ev.preventDefault(); ev.stopPropagation(); if(aiwin._boardPoly&&aiwin._boardPoly.length>=2){ try{boardPolyFinish();}catch(e){} } boardSetTool('select'); }; stage.appendChild(cb); }
     // Raccourcis clavier board (une seule liaison globale) : Échap = Sélection ; C = effacer parcours ; Suppr = supprimer.
     if(!window._boardKeyBound){ window._boardKeyBound=true; window.addEventListener('keydown',ev=>{ if(!(typeof aiwin!=='undefined'&&aiwin&&aiwin._board&&aiwin.open))return; const tg=ev.target; if(tg&&/INPUT|TEXTAREA|SELECT/.test(tg.tagName||''))return;
+      if((ev.metaKey||ev.ctrlKey)&&!ev.shiftKey&&(ev.key==='z'||ev.key==='Z')){ boardUndo(); ev.preventDefault(); ev.stopPropagation(); return; }
       if(ev.key==='Escape'){ if(aiwin._boardPoly&&aiwin._boardPoly.length>=2){ try{boardPolyFinish();}catch(e){} } if(aiwin.tool!=='select'){ boardSetTool('select'); ev.preventDefault(); } }
       else if(ev.key==='c'||ev.key==='C'){ const s=(aiwin.selMulti&&aiwin.selMulti.length)?aiwin.selMulti.slice():(aiwin.sel?[aiwin.sel]:[]); if(s.length){ if(ev.metaKey||ev.ctrlKey){ s.forEach(an=>{ try{boardClearPath(an);}catch(e){} }); } else { s.forEach(an=>{ try{boardEraseLastSeg(an);}catch(e){} }); } ev.preventDefault(); } }
+      else if(ev.key==='Backspace'&&(()=>{ const s=(aiwin.selMulti&&aiwin.selMulti.length)?aiwin.selMulti:(aiwin.sel?[aiwin.sel]:[]); return s.some(an=>boardHasPath(an)); })()){ const s=(aiwin.selMulti&&aiwin.selMulti.length)?aiwin.selMulti.slice():[aiwin.sel]; s.forEach(an=>{ try{ if(boardHasPath(an))boardEraseLastSeg(an); }catch(e){} }); ev.preventDefault(); }
       else if(ev.key==='Delete'||ev.key==='Backspace'){ const s=(aiwin.selMulti&&aiwin.selMulti.length)?aiwin.selMulti.slice():(aiwin.sel?[aiwin.sel]:[]); if(s.length){ s.forEach(an=>{ try{boardDeleteAnno(an);}catch(e){} }); ev.preventDefault(); } } }); }
   }
   const tb=document.getElementById('aiwTools'); tb.innerHTML='';
@@ -10851,7 +10880,7 @@ function openAiWin(a,cands){ try{ (a&&a.aiAnnos||[]).forEach(o=>{ if(o&&o.type==
     aiwin.fpend=null; aiwin.pend=null; aiwinParams(); };
   document.getElementById('aiwFrmL').onclick=()=>aiwinStep(-1);
   document.getElementById('aiwFrmR').onclick=()=>aiwinStep(1);
-  document.getElementById('aiwUndo').onclick=()=>{ (a.aiAnnos||[]).pop(); aiwin.sel=null; save(); aiwinParams(); renderAiTimeline(); };
+  document.getElementById('aiwUndo').onclick=()=>{ if(aiwin._board&&typeof boardUndo==='function'){ boardUndo(); return; } (a.aiAnnos||[]).pop(); aiwin.sel=null; save(); aiwinParams(); renderAiTimeline(); };
   document.getElementById('aiwSetIn').onclick=()=>{ if(aiwin.sel){ aiwin.sel.tin=Math.max(a.in,Math.min(vid.currentTime,(aiwin.sel.tout!=null?aiwin.sel.tout:a.out)-0.1)); save(); renderAiTimeline(); } };
   document.getElementById('aiwSetOut').onclick=()=>{ if(aiwin.sel){ aiwin.sel.tout=Math.min(a.out,Math.max(vid.currentTime,(aiwin.sel.tin!=null?aiwin.sel.tin:a.in)+0.1)); save(); renderAiTimeline(); } };
   { const _fzt=document.getElementById('aiwFreezeTop'); if(_fzt)_fzt.onclick=(e)=>{ showFreezeDurMenu(e.currentTarget); }; }
@@ -11853,7 +11882,18 @@ async function boardRender(fmt,mode){ const a=aiwin.action; if(!a)return; fmt=(f
 // Le panneau est construit comme avant, puis rangé par thème : chaque rubrique a une flèche pour l'ouvrir / la
 // fermer (état mémorisé). Les options « à cocher » principales (distance, panneau) deviennent un interrupteur
 // dans l'en-tête de leur rubrique.
-function aiwinParams(){ _aiwinParams0(); try{ _aiSectionize(); }catch(e){ try{ console.warn('aisec',e); }catch(_){} } }
+function aiwinParams(){ _aiwinParams0(); try{ _aiSectionize(); }catch(e){ try{ console.warn('aisec',e); }catch(_){} } try{ _aiFitPanel(); }catch(e){} }
+function _aiFitPanel(){ const pp=document.getElementById('aiwPr'); if(!pp)return; pp.style.overflowX='hidden';
+  if(!document.getElementById('aiFitCss')){ const st=document.createElement('style'); st.id='aiFitCss'; st.textContent='#aiwPr .mlzseg{max-width:none!important;flex:1 1 auto;min-width:0}#aiwPr .mlzseg button{padding-left:5px!important;padding-right:5px!important;white-space:nowrap;flex:1 1 auto;min-width:0}'; document.head.appendChild(st); }
+  if(!pp._fitObs){ let tmr=0; pp._fitObs=new MutationObserver(()=>{ if(pp._fitting)return; clearTimeout(tmr); tmr=setTimeout(()=>{ try{ _aiFitPanel(); }catch(e){} },30); }); pp._fitObs.observe(pp,{childList:true,subtree:true,attributes:true,attributeFilter:['class','open','hidden']}); }
+  pp._fitting=true; try{
+  for(let pass=0;pass<3;pass++){ let changed=false;
+    pp.querySelectorAll('*').forEach(el=>{ if(!el.offsetWidth||el.scrollWidth<=el.clientWidth+1)return; const cs=getComputedStyle(el);
+      if(cs.display==='grid'||cs.display==='inline-grid'){ let mw=0; [...el.children].forEach(c=>{ mw=Math.max(mw,Math.min(c.scrollWidth,el.clientWidth)); }); mw=Math.max(28,Math.ceil(mw)); el.style.setProperty('grid-template-columns','repeat(auto-fill,minmax('+mw+'px,1fr))','important'); changed=true; }
+      else if((cs.display==='flex'||cs.display==='inline-flex')&&cs.flexWrap==='nowrap'){ el.style.setProperty('max-width','100%','important'); el.style.setProperty('flex-wrap','wrap','important'); el.style.setProperty('row-gap','4px'); [...el.children].forEach(ch=>{ ch.style.setProperty('min-width','0'); }); changed=true; }
+      else if(cs.display==='block'&&el.tagName!=='INPUT'){ el.style.maxWidth='100%'; el.style.minWidth='0'; } });
+    if(!changed)break; } }finally{ setTimeout(()=>{ pp._fitting=false; },0); } }
+window.addEventListener('resize',()=>{ try{ if(typeof aiwin!=='undefined'&&aiwin&&aiwin.open)_aiFitPanel(); }catch(e){} });
 const AISEC_DEF={ suivi:{t:'👤 Suivi du joueur'}, app:{t:'🎨 Apparence'}, txt:{t:'🅣 Texte'}, dist:{t:'📏 Distance',tg:'awMeas'}, hud:{t:'📊 Panneau (tableau)',tg:'awHud'}, anim:{t:'🎬 Apparition / Disparition'}, div:{t:'⚙️ Divers'} };
 const AISEC_ORDER=['suivi','app','txt','dist','hud','anim','div'];
 const AISEC_MAP={ awClr:'suivi',awVkClr:'suivi',awPJsel:'suivi',
