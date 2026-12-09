@@ -14175,7 +14175,7 @@ async function drawStaticAt(t){ try{$('mcv').style.cursor=(mtlSel&&((_hasKf(mtlS
       mstat('🔎 MONTAGE clip '+c.id+' → action '+(_aa?('OK ('+_aa.id+')'):'INTROUVABLE actionId='+c.actionId)+' | plan '+(_plok?'OK':'ABSENT')+' | dessins='+na+' gelsIA='+naf+' gels='+nf); } }catch(e){}
     const plan=mAssets.plans[c.id]; if(!plan){ CLR(); drawTextOverlays(t); return; } const lt=(c.trimStart||0)+(t-c.start)*(c.speed||1); const r=phaseAt(plan,lt);
     if(r.phase.type==='play'){ const _src=r.phase.srcStart+(lt-r.local); if(window._mHevcMode && !_clipSrcId(c)){ const _im=await _mBaseFrame(_src); CLR(); if(_im)drawClip(_im,_im.naturalWidth,_im.naturalHeight,c); } else await seekAndDraw(VSRC,_src,c); let _phv=(_src-((_aa&&_aa.in)||0)); if(_aa&&_aa.aiFreezes)_aa.aiFreezes.forEach(f=>{ if(f.t<=r.phase.srcStart+0.02)_phv+=(f.dur||3); }); overlayActionDrawings(_aa,_src,c,null,null,_phv); }
-    else if(r.phase.type==='hold' && r.phase.aiFz){ const fzt=r.phase.srcAt; CLR(); const _cap=mAssets.aifz&&mAssets.aifz['aifz:'+(_clipSrcId(c)||'main')+':'+(+fzt).toFixed(3)]; if(_cap){ drawClip(_cap,_cap.width,_cap.height,c); } else { await seekAndDraw(VSRC,fzt,c); } window._mFzHold={a:_aa,fz:r.phase.aiFz,el:Math.max(0,Math.min((r.phase.dur||3),lt-r.local))}; try{ overlayActionDrawings(_aa,fzt,c); }catch(e){} window._mFzHold=null; }
+    else if(r.phase.type==='hold' && r.phase.aiFz){ const fzt=r.phase.srcAt; CLR(); const _cap=mAssets.aifz&&mAssets.aifz['aifz2:'+(_clipSrcId(c)||'main')+':'+(+fzt).toFixed(3)]; if(_cap){ drawClip(_cap,_cap.width,_cap.height,c); } else { await seekAndDraw(VSRC,fzt,c); } window._mFzHold={a:_aa,fz:r.phase.aiFz,el:Math.max(0,Math.min((r.phase.dur||3),lt-r.local))}; try{ overlayActionDrawings(_aa,fzt,c); }catch(e){} window._mFzHold=null; }
     else if(r.phase.type==='hold'){ const _si=(r.phase.stateIdx||0); const fc=mAssets.fz[r.phase.fzId+':'+_si]; const _f=_aa&&(_aa.freezes||[]).find(f=>f.id===r.phase.fzId); const _ft=_f?_f.time:(r.phase.srcStart!=null?r.phase.srcStart:(_aa?_aa.in:0));
       if(_f && _fzHasDiff(_f,_si) && _fzImgCache[_f.imgId]){ const _el=Math.max(0,lt-r.local); CLR(); drawFreezeDiff(_f,_si,_el,c); }
       else if(fc){ CLR(); drawClip(fc,fc.width,fc.height,_fzXform(_f,c)); } else { await seekAndDraw(VSRC,_ft,c); }
@@ -14303,8 +14303,20 @@ function drawClip(src,sw,sh,c){ if(!sw||!sh)return; try{ if(src!==_montOvl)windo
   const sc=Math.min(RW/sw,RH/sh)*z, w=sw*sc, h=sh*sc; try{rctx.drawImage(src,-w/2,-h/2,w,h);}catch(e){} rctx.restore(); }
 // Capture EXACTE d'une frame d'un élément vidéo à l'instant t (letterbox RW×RH) — sert de frame gelée
 // pour les arrêts sur image SANS dessin, pour qu'ils soient aussi exacts que ceux qui ont un dessin.
-async function captureFrameCanvas(vEl,t,W,H){ if(!vEl||!vEl.videoWidth)return null;
-  await new Promise(res=>{ let done=false; const fin=()=>{ if(done)return; done=true; vEl.removeEventListener('seeked',fin); res(); }; vEl.addEventListener('seeked',fin); try{vEl.pause();}catch(e){} try{vEl.currentTime=Math.max(0,t);}catch(e){fin();} setTimeout(fin,700); });
+async function captureFrameCanvas(vEl,t,W,H){ if(!vEl||!vEl.videoWidth)return null; t=Math.max(0,t);
+  // s73 : capture FIABLE de l'image d'un arrêt sur image. Avant : on n'attendait que 0,7 s la fin du « seek » ;
+  // sur une grosse vidéo (2880 px, 60 i/s variable) le saut dure plus longtemps -> on capturait l'image ENCORE
+  // affichée (celle du gel précédent) : le 2e gel repartait en arrière dans le rendu. On attend maintenant le vrai
+  // « seeked » (jusqu'à 6 s), puis que la NOUVELLE image soit réellement présentée, et on vérifie la position.
+  const _seekOnce=()=>new Promise(res=>{ let done=false, tm=null; const fin=()=>{ if(done)return; done=true; vEl.removeEventListener('seeked',fin); clearTimeout(tm); res(); };
+    try{vEl.pause();}catch(e){}
+    if(!vEl.seeking && Math.abs((vEl.currentTime||0)-t)<0.002 && vEl.readyState>=2){ fin(); return; }
+    vEl.addEventListener('seeked',fin); tm=setTimeout(fin,6000); try{vEl.currentTime=t;}catch(e){fin();} });
+  const _framePresented=()=>new Promise(res=>{ let d=false; const f=()=>{ if(!d){ d=true; res(); } };
+    try{ if(vEl.requestVideoFrameCallback){ vEl.requestVideoFrameCallback(()=>f()); setTimeout(f,350); } else setTimeout(f,120); }catch(e){ setTimeout(f,120); } });
+  for(let k=0;k<3;k++){ await _seekOnce(); await _framePresented();
+    if(!vEl.seeking && vEl.readyState>=2 && Math.abs((vEl.currentTime||0)-t)<0.05)break;
+    await new Promise(r=>setTimeout(r,250)); }
   const cc=document.createElement('canvas'); cc.width=W; cc.height=H; const x=cc.getContext('2d'); x.fillStyle='#000'; x.fillRect(0,0,W,H);
   const sw=vEl.videoWidth, sh=vEl.videoHeight, sc=Math.min(W/sw,H/sh), w=sw*sc, h=sh*sc;
   try{ x.drawImage(vEl,(W-w)/2,(H-h)/2,w,h); }catch(e){ return null; }
@@ -14387,7 +14399,7 @@ async function prepareAssets(clips){ clips=clips||project.timeline.clips; const 
         if(_fzHasDiff(fz,si))await _fzPreloadImg(fz); } }
       // Arrêts sur image Suivi IA : on capture l'image PILE sur fz.t (seek attendu = précis à la frame) — elle sera FIGÉE
       // pendant tout le gel, sans re-seek en direct qui décalait l'arrêt (ex. 0,9 s au lieu d'1 s).
-      if(a.aiFreezes&&a.aiFreezes.length){ const _vel=_clipSrcVid(c,A); for(const fz of a.aiFreezes){ const kk='aifz:'+(_clipSrcId(c)||'main')+':'+(+fz.t).toFixed(3); if(A.aifz[kk])continue; if(_paifz[kk]){ A.aifz[kk]=_paifz[kk]; continue; } try{ const cap=await captureFrameCanvas(_vel,fz.t,RW,RH); if(cap)A.aifz[kk]=cap; }catch(e){} } } }
+      if(a.aiFreezes&&a.aiFreezes.length){ const _vel=_clipSrcVid(c,A); for(const fz of a.aiFreezes){ const kk='aifz2:'+(_clipSrcId(c)||'main')+':'+(+fz.t).toFixed(3); if(A.aifz[kk])continue; if(_paifz[kk]){ A.aifz[kk]=_paifz[kk]; continue; } try{ const cap=await captureFrameCanvas(_vel,fz.t,RW,RH); if(cap)A.aifz[kk]=cap; }catch(e){} } } }
     else if(c.kind==='image'){ const isk='img:'+c.id; const isg=(c.mediaId||'')+'|'+((c.annotations&&c.annotations.length)?JSON.stringify(c.annotations):'');
       if(_psig[isk]===isg && _pimg[c.id]){ A.img[c.id]=_pimg[c.id]; A._sig[isk]=isg; }
       else { const m=mediaById(c.mediaId); if(m){ const r=await dbGet('blobs',m.blobId); if(r){ const img=await blobToImg(r.blob);
@@ -14442,12 +14454,12 @@ function drawFrame(t,A){ window._mDrawT=t; rctx.fillStyle='#000'; rctx.fillRect(
         // FIN DE PHASE juste avant un arrêt sur image : la lecture native peut DÉPASSER fz.t d'une image, puis le gel
         // repart sur fz.t -> petit « retour en arrière ». On fige donc sur l'image capturée du gel dès les dernières
         // millisecondes (temps d'horloge, jamais au-delà de fz.t) : transition PILE sur la bonne image, sans saut.
-        const _endSrc=r.phase.srcStart+r.phase.dur; const _fzEnd=_al&&(_al.aiFreezes||[]).find(f=>Math.abs(f.t-_endSrc)<0.03); const _capE=_fzEnd&&A.aifz&&A.aifz['aifz:'+(_clipSrcId(c)||'main')+':'+(+_fzEnd.t).toFixed(3)];
+        const _endSrc=r.phase.srcStart+r.phase.dur; const _fzEnd=_al&&(_al.aiFreezes||[]).find(f=>Math.abs(f.t-_endSrc)<0.03); const _capE=_fzEnd&&A.aifz&&A.aifz['aifz2:'+(_clipSrcId(c)||'main')+':'+(+_fzEnd.t).toFixed(3)];
         if(_fzEnd&&_capE&&expectedSrc>=_fzEnd.t-0.05){ if(!V.paused)V.pause(); drawClip(_capE,_capE.width,_capE.height,c); let _phv=(_fzEnd.t-((_al&&_al.in)||0)); if(_al&&_al.aiFreezes)_al.aiFreezes.forEach(f=>{ if(f.t<=r.phase.srcStart+0.02)_phv+=(f.dur||3); }); overlayActionDrawings(_al,_fzEnd.t,c,null,null,_phv); }
         else { if(V.paused)V.play().catch(()=>{}); if(Math.abs(V.currentTime-expectedSrc)>2.0){ try{V.currentTime=expectedSrc;}catch(e){} }
         drawClip(V,V.videoWidth,V.videoHeight,c);
         { let _phv=(V.currentTime-((_al&&_al.in)||0)); if(_al&&_al.aiFreezes)_al.aiFreezes.forEach(f=>{ if(f.t<=r.phase.srcStart+0.02)_phv+=(f.dur||3); }); overlayActionDrawings(_al,V.currentTime,c,null,null,_phv); } } }
-    else if(r.phase.type==='hold' && r.phase.aiFz){ if(!V.paused)V.pause(); const _af=actionById(c.actionId); const fzt=r.phase.srcAt; const _cap=A.aifz&&A.aifz['aifz:'+(_clipSrcId(c)||'main')+':'+(+fzt).toFixed(3)]; if(_cap){ drawClip(_cap,_cap.width,_cap.height,c); } else { if(Math.abs(V.currentTime-fzt)>0.03){ try{V.currentTime=Math.max(0,fzt);}catch(e){} } drawClip(V,V.videoWidth,V.videoHeight,c); } window._mFzHold={a:_af,fz:r.phase.aiFz,el:Math.max(0,Math.min((r.phase.dur||3),lt-r.local))}; try{ overlayActionDrawings(_af,fzt,c); }catch(e){} window._mFzHold=null; }
+    else if(r.phase.type==='hold' && r.phase.aiFz){ if(!V.paused)V.pause(); const _af=actionById(c.actionId); const fzt=r.phase.srcAt; const _cap=A.aifz&&A.aifz['aifz2:'+(_clipSrcId(c)||'main')+':'+(+fzt).toFixed(3)]; if(_cap){ drawClip(_cap,_cap.width,_cap.height,c); } else { if(Math.abs(V.currentTime-fzt)>0.03){ try{V.currentTime=Math.max(0,fzt);}catch(e){} } drawClip(V,V.videoWidth,V.videoHeight,c); } window._mFzHold={a:_af,fz:r.phase.aiFz,el:Math.max(0,Math.min((r.phase.dur||3),lt-r.local))}; try{ overlayActionDrawings(_af,fzt,c); }catch(e){} window._mFzHold=null; }
     else if(r.phase.type==='hold'){ if(!V.paused)V.pause(); const _af=actionById(c.actionId); const _si=(r.phase.stateIdx||0); const _f=_af&&(_af.freezes||[]).find(f=>f.id===r.phase.fzId); if(_f&&Math.abs(V.currentTime-_f.time)>0.03){ try{V.currentTime=Math.max(0,_f.time);}catch(e){} }
       if(_f && _fzHasDiff(_f,_si) && _fzImgCache[_f.imgId]){ const _el=Math.max(0,lt-r.local); drawFreezeDiff(_f,_si,_el,c); }
       else { const fc=A.fz[r.phase.fzId+':'+_si]; if(fc)drawClip(fc,fc.width,fc.height,_fzXform(_f,c)); else drawClip(V,V.videoWidth,V.videoHeight,c); }
