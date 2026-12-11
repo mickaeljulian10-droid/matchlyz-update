@@ -386,6 +386,23 @@ def _suivi_enter():
     global _SUIVI_ACTIVE
     _AI_JOB_LOCK.acquire()   # bloque tant qu'un autre job IA tourne -> exécution strictement séquentielle
     with _SUIVI_LOCK: _SUIVI_ACTIVE += 1
+def _ai_exclusive(fn):
+    """s73b : route GPU -> attend qu'aucun autre job IA (calibrage, suivi, détection) ne tourne."""
+    import functools as _ft, inspect as _insp
+    if _insp.iscoroutinefunction(fn):
+        @_ft.wraps(fn)
+        async def _aw(*a, **k):
+            import anyio
+            await anyio.to_thread.run_sync(_suivi_enter)
+            try: return await fn(*a, **k)
+            finally: _suivi_exit()
+        return _aw
+    @_ft.wraps(fn)
+    def _w(*a, **k):
+        _suivi_enter()
+        try: return fn(*a, **k)
+        finally: _suivi_exit()
+    return _w
 def _suivi_exit():
     global _SUIVI_ACTIVE
     with _SUIVI_LOCK: _SUIVI_ACTIVE = max(0, _SUIVI_ACTIVE - 1)
@@ -2563,6 +2580,7 @@ async def track1(vkey: str = Form(...), t0: float = Form(0.0), t1: float = Form(
     return {"job": job_id}
 
 @app.post("/detect")
+@_ai_exclusive
 def detect(vkey: str = Form(...), t: float = Form(0.0), model: str = Form("yolo11s.pt"),
            imgsz: int = Form(960), conf: float = Form(0.25), poly: str = Form(""), cals: str = Form("")):
     vp = VKEYS.get(vkey)
@@ -6270,6 +6288,7 @@ def render_overlay_store(sid: str = Form(...), idxs: str = Form(...), file: Uplo
         return JSONResponse({"ok": False, "error": str(e)}, status_code=500)
 
 @app.post("/autocal")
+@_ai_exclusive
 def autocal(vkey: str = Form(...), t: float = Form(0.0), minp: int = Form(15)):
     """Calibration AUTOMATIQUE best-effort : détecte la pelouse (masque vert), en extrait
     le quadrilatère du terrain et le met en correspondance avec le rectangle 105x68.
@@ -6296,6 +6315,7 @@ def autocal(vkey: str = Form(...), t: float = Form(0.0), minp: int = Form(15)):
         return JSONResponse({"error": str(e)}, status_code=500)
 
 @app.post("/autocal_img")
+@_ai_exclusive
 async def autocal_img(file: UploadFile = File(...), minp: int = Form(15)):
     """Calibration AUTOMATIQUE sur une IMAGE fournie (ARRÊT SUR IMAGE) : PnLCalib (fort) + suppression
     du bleu, exactement comme /autocal mais sur l'image envoyée directement (pas besoin de la vidéo sur
@@ -6444,6 +6464,7 @@ def clip_audio(vkey: str, t0: float = 0.0, dur: float = 0.0):
     return FileResponse(out, media_type="audio/wav", headers={"Cache-Control": "no-store"})
 
 @app.post("/calibrate_clip")
+@_ai_exclusive
 def calibrate_clip(vkey: str = Form(...), t0: float = Form(0.0), t1: float = Form(0.0),
                    step: float = Form(0.6), minp: int = Form(15)):
     """Calibration IA sur TOUT le clip : échantillonne des images régulièrement et
@@ -6477,6 +6498,7 @@ def calibrate_clip(vkey: str = Form(...), t0: float = Form(0.0), t1: float = For
         return JSONResponse({"error": str(e)}, status_code=500)
 
 @app.post("/ai_debug")
+@_ai_exclusive
 def ai_debug(vkey: str = Form(...), t: float = Form(0.0)):
     """Diagnostic : renvoie les points-clés BRUTS détectés par le modèle (idx, conf, position)."""
     vp = VKEYS.get(vkey)
@@ -6726,6 +6748,7 @@ def propagate_calib(vkey: str = Form(...), t0: float = Form(0.0), t1: float = Fo
         return JSONResponse({"error": str(e)}, status_code=500)
 
 @app.get("/pnl_test")
+@_ai_exclusive
 def pnl_test(t: float = 2.0):
     """Test inférence PnLCalib sur une vidéo en cache (1re trouvée)."""
     import glob
@@ -7415,6 +7438,10 @@ def _on_disk_original_size(vkey):
     except Exception:
         return 0
 
+@app.get("/alive")
+def alive():
+    return {"ok": True}
+
 @app.get("/have/{vkey}")
 def have(vkey: str):
     p = VKEYS.get(vkey)
@@ -7554,7 +7581,11 @@ async def upload(file: UploadFile = File(None),
                     "dir": d, "video": vpath, "name": (vkey or os.path.basename(vpath)),
                     "fps": 0, "w": 0, "h": 0, "frames": 0, "dur": 0, "cancel": False}
     pg = _parse_poly(poly); cl = _parse_cals(cals)
-    threading.Thread(target=run_tracking,
+    def _run_tracking_guarded(*_a):
+        _suivi_enter()   # s73 : attend la fin d'un calibrage/suivi en cours (2 jobs IA sur le GPU = moteur tué)
+        try: run_tracking(*_a)
+        finally: _suivi_exit()
+    threading.Thread(target=_run_tracking_guarded,
                      args=(job_id, vpath, model, float(conf), int(min_len),
                            max(1, int(stride)), float(t0), float(t1), int(imgsz), pg, int(maxp), cl),
                      daemon=True).start()

@@ -15116,7 +15116,9 @@ async function exportMontageNative(){
   window._srcVkMap={}; window._clipOwnerVk={};
   if(needsVid){ try{ mstat('Vérification des vidéos sources du montage…'); }catch(e){}
     // 1) chaque clip -> la vidéo de SON dossier (match), par le chemin du fichier
+    if(!(await _mlzEngineUp())){ alert(_mlzEngineDownMsg()); return; }
     const _om=await _buildOwnerVkMap(clips); window._clipOwnerVk=_om.map;
+    if(_om.miss.length && !(await _mlzEngineUp())){ alert(_mlzEngineDownMsg()); return; }
     if(_om.miss.length){ alert('La vidéo du match « '+_om.miss.join(' », « ')+' » est introuvable à son emplacement.\n\nBranche le disque externe si elle y est (ou clique « 🎬 Reconnecter la vidéo »), puis relance « Générer ».\n\nLe rendu est annulé pour ne pas mélanger les images d\'un autre match.'); return; }
     // 2) clips sans dossier connu (clips propres au montage) -> leur lien / fichier
     const _rest=clips.filter(c=>(c.kind==='analytic'||c.kind==='raw') && !c.mediaId && !window._clipOwnerVk[c.id] && _clipSrcKey(c));
@@ -16245,5 +16247,32 @@ function mlzUpsell(feat){
 })();
 </script>
 
+<script>
+/* s73 : moteur arrêté -> bandeau clair (au lieu de « vidéo introuvable », « reprise de l'envoi » sans fin…) */
+(function(){
+  const MAC=/Mac/i.test(navigator.platform||navigator.userAgent||'');
+  window._mlzEngineDownMsg=function(){ return (window.LANG==='en')?('MatchLyz engine stopped. '+(MAC?'Quit MatchLyz (Cmd+Q) and reopen it':'Close MatchLyz and reopen it')+' — your work is saved.')
+    :(window.LANG==='es')?('El motor de MatchLyz se ha detenido. '+(MAC?'Cierra MatchLyz (Cmd+Q) y vuelve a abrirlo':'Cierra MatchLyz y vuelve a abrirlo')+': tu trabajo está guardado.')
+    :('Le moteur MatchLyz s’est arrêté. '+(MAC?'Quitte MatchLyz (Cmd+Q) et rouvre-le':'Ferme MatchLyz et rouvre-le')+' : ton travail est sauvegardé.'); };
+  // Toute réponse HTTP = moteur vivant ; seule une erreur réseau (rien n'écoute) = moteur arrêté.
+  window._mlzEngineUp=async function(ms){
+    for(let i=0;i<2;i++){ const ac=new AbortController(); const tm=setTimeout(()=>ac.abort(), ms||3000);
+      try{ await fetch(AI_BASE+'/alive',{cache:'no-store',signal:ac.signal}); clearTimeout(tm); return true; }catch(e){ clearTimeout(tm); }
+      await new Promise(r=>setTimeout(r,400)); }
+    return false; };
+  let bar=null, fails=0;
+  function show(on){
+    if(on){ if(!bar){ bar=document.createElement('div'); bar.id='mlzEngDown';
+        bar.style.cssText='position:fixed;left:50%;top:12px;transform:translateX(-50%);z-index:2147483000;background:#1a0f10;color:#fff;border:1px solid #ff4d5e;border-radius:10px;padding:10px 16px;font:600 14px system-ui,-apple-system,sans-serif;box-shadow:0 8px 30px rgba(0,0,0,.5);max-width:90vw;text-align:center;pointer-events:none';
+        document.body.appendChild(bar); }
+      bar.textContent='⚠️ '+window._mlzEngineDownMsg(); bar.style.display='block'; }
+    else if(bar){ bar.style.display='none'; } }
+  async function tick(){
+    let up=true; const ac=new AbortController(); const tm=setTimeout(()=>ac.abort(),4000);
+    try{ await fetch(AI_BASE+'/alive',{cache:'no-store',signal:ac.signal}); }catch(e){ up=false; } clearTimeout(tm);
+    fails=up?0:fails+1; show(fails>=2); }
+  setInterval(tick, 5000);
+})();
+</script>
 </body>
 </html>
