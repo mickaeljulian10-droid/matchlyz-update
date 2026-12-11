@@ -2571,10 +2571,18 @@ function openDB(){return new Promise((res,rej)=>{const r=indexedDB.open('footses
 function tx(s,m){return DB.transaction(s,m).objectStore(s);}
 function dbAll(s){return new Promise(r=>{try{const o=tx(s,'readonly').getAll();o.onsuccess=()=>r(o.result||[]);o.onerror=()=>{try{console.error('dbAll err',s,o.error&&o.error.message);}catch(e){}r([]);};}catch(e){r([]);}});}
 // dbPut renvoie true/false : une écriture qui ÉCHOUE ne doit plus passer inaperçue (perte de données silencieuse).
-function dbPut(s,v){return new Promise(res=>{ let done=false; const fin=(ok,err)=>{ if(done)return; done=true; if(!ok){ try{console.error('dbPut ÉCHEC',s,err&&(err.name+': '+err.message));}catch(e){} } res(ok); };
+function dbPut(s,v){ if(s==='projects')_s75SyncMeta(v); return new Promise(res=>{ let done=false; const fin=(ok,err)=>{ if(done)return; done=true; if(!ok){ try{console.error('dbPut ÉCHEC',s,err&&(err.name+': '+err.message));}catch(e){} } res(ok); };
   try{ const o=tx(s,'readwrite').put(v); o.onsuccess=()=>fin(true); o.onerror=()=>fin(false,o.error); const t=o.transaction; if(t){ t.onabort=()=>fin(false,t.error); t.onerror=()=>fin(false,t.error); } }catch(e){ fin(false,e); } });}
 function dbGet(s,k){return new Promise(r=>{try{const o=tx(s,'readonly').get(k);o.onsuccess=()=>r(o.result);o.onerror=()=>r(undefined);}catch(e){r(undefined);}});}
-function dbDel(s,k){return new Promise(r=>{try{const o=tx(s,'readwrite').delete(k);o.onsuccess=()=>r();o.onerror=()=>r();}catch(e){r();}});}
+function dbDel(s,k){ try{ _s75BeforeDel(s,k); }catch(e){} return new Promise(r=>{try{const o=tx(s,'readwrite').delete(k);o.onsuccess=()=>r();o.onerror=()=>r();}catch(e){r();}}).then(async x=>{ try{ await _s75AfterDel(s,k); }catch(e){} return x; });}
+function _s75BeforeDel(s,k){
+  if(s==='projects'&&k&&k!=='__scratch__'){
+    if(typeof project!=='undefined'&&project&&project.id===k){ try{ clearTimeout(saveT); }catch(e){} try{ if(typeof _montDoc!=='undefined'&&window._montDocPid===k)_montDoc=null; }catch(e){} project=null; try{ resetHistory(); }catch(e){} }
+    try{ const n=+(localStorage.getItem('mlz_lastBkN')||'-1'); if(n>0)localStorage.setItem('mlz_lastBkN',String(n-1)); }catch(e){}
+  } }
+async function _s75AfterDel(s,k){
+  if(s==='players'&&k){ const ps=await dbAll('projects'); for(const x of (ps||[])){ if(x&&x.playerId===k){ x.playerId=null; await dbPut('projects',x); } } try{ if(project&&project.playerId===k)project.playerId=null; }catch(e){} } }
+function _s75SyncMeta(v){ try{ if(typeof project!=='undefined'&&project&&v&&v!==project&&v.id===project.id&&(v.updated||0)>=(project.updated||0)){ project.name=v.name; project.folderId=v.folderId; project.playerId=v.playerId; } }catch(e){} }
 function dbClear(s){return new Promise(r=>{try{const o=tx(s,'readwrite').clear();o.onsuccess=()=>r();o.onerror=()=>r();}catch(e){r();}});}
 const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,7);
 
@@ -2957,6 +2965,7 @@ function setProjectMode(m){ try{ if(project&&!project.mode){ project.mode=m; sav
 // Espace de travail « libre » (sans dossier) : permet d'éditer un tableau tactique / montage même sans avoir ouvert de dossier.
 function ensureScratchProject(){ if(project)return project; project={id:'__scratch__',name:'(espace libre)',folderId:null,playerId:null,created:Date.now(),updated:Date.now(),videoName:'',videoBlobId:null,actions:[],media:[],timeline:{clips:[]},boards:[]}; try{ dbPut('projects',project); }catch(e){} return project; }
 async function openProject(id){
+  try{ if(project&&project.id!==id)flushSaveNow(); }catch(e){}   // s75
   project=await dbGet('projects',id); sel=null; currentPlayerId=(project&&project.playerId)||null;
   if(project&&project.id!=='__scratch__')window._lastRealProjId=project.id;   // mémorise le dernier VRAI match ouvert -> permet de le retrouver si un montage libre a pris la place
   try{ dbAll('players').then(ps=>{ window._playersCache=ps||[]; }); }catch(e){}   // cache joueurs/équipes pour l'assignation par tag
@@ -4488,7 +4497,8 @@ function autoRescueExport(){ if(!project)return; const now=Date.now(); if(now-_r
 // (sans attendre le délai anti-rebond) -> aucune perte des dernières secondes de travail (tag/direct/montage/stats).
 function flushSaveNow(){ try{ clearTimeout(saveT); }catch(e){} if(!project)return;
   try{ project.updated=Date.now(); dbPut('projects',project); }catch(e){}
-  try{ if(typeof _montDoc!=='undefined'&&_montDoc)montSaveCurrent(window._montName,true); }catch(e){} }
+  try{ if(typeof _montDoc!=='undefined'&&_montDoc)montSaveCurrent(window._montName,true); }catch(e){}
+  try{ if(typeof aiwin!=='undefined'&&aiwin&&aiwin.open&&aiwin._board){ const a=aiwin.action; if(a&&(a._libId||(a.aiAnnos&&a.aiAnnos.length)))boardLibSaveCurrent(a.name||'Tableau tactique',true); } }catch(e){} }
 try{ window.addEventListener('pagehide',flushSaveNow); window.addEventListener('beforeunload',flushSaveNow);
   document.addEventListener('visibilitychange',function(){ if(document.visibilityState==='hidden')flushSaveNow(); }); }catch(e){}
 // ===== SAUVEGARDE DURABLE SUR FICHIER (principe LiveTag) =====
@@ -4550,7 +4560,7 @@ async function _maybeRestoreBackup(){ try{
   }catch(e){} }
 // sauvegarde durable périodique (toutes les 2 min) en plus de celle déclenchée à chaque enregistrement
 try{ setInterval(function(){ try{ autoBackupToServer(true); }catch(e){} }, 600000); }catch(e){}
-function applyState(json){ const selId=sel&&sel.id, mtlId=mtlSel&&mtlSel.id;
+function applyState(json){ try{ const _sid=JSON.parse(json).id; if(project&&_sid&&project.id!==_sid){ undoStack=[]; redoStack=[]; committed=JSON.stringify(project); return; } }catch(e){} const selId=sel&&sel.id, mtlId=mtlSel&&mtlSel.id;
   project=JSON.parse(json); committed=json;
   (project.actions||[]).forEach(a=>{ if(!a.freezes)a.freezes=[]; (a.freezes||[]).forEach(fzEnsureStates); }); if(!project.montage)project.montage=[]; if(!project.media)project.media=[]; if(!project.timeline)project.timeline={clips:[]};
   sel=selId?(project.actions||[]).find(a=>a.id===selId)||null:null;
@@ -4633,6 +4643,11 @@ document.addEventListener('keydown',ev=>{
   // au lieu de lancer l'annulation GLOBALE du projet — qui fermait l'éditeur et pouvait faire disparaître
   // l'arrêt sur image ou le clip. (Cmd+Z ne doit jamais supprimer le clip.)
   const _annoOpen=(function(){ const a=document.getElementById('anno'); return a&&!a.classList.contains('hidden'); })();
+  if(isKB(ev,'redo')||isKB(ev,'undo')){   // s75
+    const _tg=ev.target, _tn=((_tg&&_tg.tagName)||'').toUpperCase();
+    if(_tn==='TEXTAREA'||(_tn==='INPUT'&&!/^(checkbox|radio|range|button|submit|reset|color|file)$/i.test(_tg.type||''))||(_tg&&_tg.isContentEditable))return;   // annulation du texte tapé
+    if(!_annoOpen&&typeof aiwin!=='undefined'&&aiwin&&aiwin.open){ if(aiwin._board)return; ev.preventDefault(); ev.stopPropagation(); return; }
+  }
   if(isKB(ev,'redo')){ ev.preventDefault(); ev.stopPropagation(); if(!_annoOpen)redo(); return; }
   if(isKB(ev,'undo')){ ev.preventDefault(); ev.stopPropagation();
     if(_annoOpen){ try{ if(typeof anno!=='undefined'&&anno&&anno.fz&&(anno.fz.annotations||[]).length){ anno.fz.annotations.pop(); anno.sel=null; save(); redrawAnno(); renderAnnoParams(); } }catch(e){} }
@@ -5286,7 +5301,7 @@ async function sendSelectionToMontage(anchorEl){
 async function tagAddToCurrent(acts){ if(_montDoc && !_montDocOwns()){ const its=acts.map(a=>({a, blobId:project.videoBlobId||null, handleId:project.videoHandleId||null, video:project.videoName||'', projName:project.name||''})); let r={added:0}; try{ r=await apAppendToMontDoc(_montDoc,its); }catch(e){} tagSel.clear(); try{refreshTagSel();renderSelbar();renderLibrary($('pane'));}catch(e){} try{ aiBar((r.added||0)+' action(s) ajoutée(s) au montage « '+(window._montName||'Montage')+' ».'); setTimeout(aiBarHide,1800); }catch(e){} return; }
   let n=0; for(const a of acts){ try{ await addAnalyticToTimeline(a); n++; }catch(e){} } tagSel.clear(); try{refreshTagSel();renderSelbar();renderLibrary($('pane'));}catch(e){} try{ aiBar(n+' action(s) ajoutée(s) au montage courant.'); setTimeout(aiBarHide,1800); }catch(e){} }
 async function tagMontageNew(acts){ const nm=prompt('Nom du nouveau montage :','Montage'); if(nm==null)return; _montDoc=null; window._montName=(nm.trim()||'Montage'); if(!project.media)project.media=[]; project.timeline={clips:[]}; for(const a of acts){ try{ await addAnalyticToTimeline(a); }catch(e){} } try{ await montSaveCurrent(window._montName,true); }catch(e){} tagSel.clear(); try{ openMontage(); }catch(e){} try{ setNav('montage'); }catch(e){} }
-async function tagAddToDoc(docId,acts){ try{ await openMontageDoc(docId); }catch(e){} for(const a of acts){ try{ await addAnalyticToTimeline(a); }catch(e){} } try{ await montSaveCurrent(window._montName,true); }catch(e){} tagSel.clear(); }
+async function tagAddToDoc(docId,acts){ const p=project; let r={added:0}; try{ r=await apAppendToMontDoc(docId, acts.map(a=>({a, blobId:(p&&p.videoBlobId)||null, handleId:(p&&p.videoHandleId)||null, video:(p&&p.videoName)||'', projName:(p&&p.name)||''}))); }catch(e){} tagSel.clear(); try{refreshTagSel();renderSelbar();renderLibrary($('pane'));}catch(e){} try{ aiBar((r.added||0)+' action(s) ajoutée(s) au montage.'); setTimeout(aiBarHide,1800); }catch(e){} }
 function usedTags(){ const s=[]; (project?project.actions:[]).forEach(a=>(a&&a.tags||[]).forEach(t=>{if(!s.includes(t))s.push(t);})); return s; }
 // empilage : une ligne, +1 ligne seulement si chevauchement temporel
 function lanerows(acts){ const s=acts.slice().sort((a,b)=>a.in-b.in||a.out-b.out); const rows=[];
@@ -7489,8 +7504,8 @@ async function analyzeAiClip(onDone){ const a=aiwin.action; if(!a)return;
   const job=r0&&r0.job; if(!job){ aiBar('❌ Analyse non démarrée.'); setTimeout(aiBarHide,2200); return; }
   const poll=async()=>{ let s; try{ s=await fetch(AI_BASE+'/status/'+job).then(r=>r.json()); }catch(e){ aiBar('❌ Connexion perdue.'); return; }
     aiBar('🤖 '+(s.msg||('Analyse… '+(s.progress||0)+'%'))+' <button class="btn sm danger" id="aiCancel">Stop</button>'); const cc=$('aiCancel'); if(cc)cc.onclick=()=>{ fetch(AI_BASE+'/cancel/'+job,{method:'POST'}).catch(()=>{}); };
-    if(s.state==='done'){ try{ const d=await fetch(AI_BASE+'/tracks/'+job).then(r=>r.json()); const list=(d&&d.tracks)||[]; if(!list.length){ aiBar('Aucun joueur détecté ici. <button class="btn sm" id="aiClose">OK</button>'); const c=$('aiClose'); if(c)c.onclick=aiBarHide; return; } const cands=list.map(t=>({ id:t.id, color:t.color||'#00e08f', points:smoothTrk((t.points||[]).map(p=>({t:p.t,x:p.x,y:p.y,w:p.w,h:p.h}))) })); aiCacheMap[a.id]=cands; const _pf=(d&&d.perframe)||null; aiPfMap[a.id]=_pf; if(aiwin.open){ aiwin.cands=cands; aiwin._perframe=_pf; aiwin._detBoxes=null; } if(typeof onDone==='function'){ renderAiTimeline(); try{onDone(cands);}catch(e){} return; } aiBar('✅ '+cands.length+' joueurs détectés — choisis un outil et clique un joueur. <button class="btn sm" id="aiClose">OK</button>'); const c=$('aiClose'); if(c)c.onclick=aiBarHide; setTimeout(aiBarHide,3500); renderAiTimeline(); }catch(e){ aiBar('❌ Résultat illisible.'); } return; }
-    if(s.state==='error'){ aiBar('❌ '+(s.msg||'Erreur')); return; }
+    if(s.state==='done'){ try{ const d=await fetch(AI_BASE+'/tracks/'+job).then(r=>r.json()); const list=(d&&d.tracks)||[]; if(!list.length){ aiBar('Aucun joueur détecté ici. <button class="btn sm" id="aiClose">OK</button>'); const c=$('aiClose'); if(c)c.onclick=aiBarHide; return; } const cands=list.map(t=>({ id:t.id, color:t.color||'#00e08f', points:smoothTrk((t.points||[]).map(p=>({t:p.t,x:p.x,y:p.y,w:p.w,h:p.h}))) })); aiCacheMap[a.id]=cands; const _pf=(d&&d.perframe)||null; aiPfMap[a.id]=_pf; if(aiwin.action!==a){ aiBarHide(); return; } if(aiwin.open){ aiwin.cands=cands; aiwin._perframe=_pf; aiwin._detBoxes=null; } if(typeof onDone==='function'){ renderAiTimeline(); try{onDone(cands);}catch(e){} return; } aiBar('✅ '+cands.length+' joueurs détectés — choisis un outil et clique un joueur. <button class="btn sm" id="aiClose">OK</button>'); const c=$('aiClose'); if(c)c.onclick=aiBarHide; setTimeout(aiBarHide,3500); renderAiTimeline(); }catch(e){ aiBar('❌ Résultat illisible.'); } return; }
+    if(s.state==='error'||s.state==='cancelled'){ if(s.state==='cancelled'){ aiBarHide(); return; } aiBar('❌ '+(s.msg||'Erreur')+' <button class="btn sm" id="aiClose">OK</button>'); const c=$('aiClose'); if(c)c.onclick=aiBarHide; return; }
     setTimeout(poll,800); };
   poll();
 }
@@ -10462,7 +10477,7 @@ function _montSwitchReset(){ try{ window._aiBlobOverride=null; window._aiSrcMedi
 // s70 : VIDÉO DU MATCH D'UN MONTAGE = celle de SES clips, jamais celle du montage ouvert juste avant.
 // (Bug du 28/11 : ouvrir « Montage Lucas » après « Montage Jahlil » gardait la vidéo de Jahlil -> le rendu
 //  lisait les passages de jeu dans le mauvais match.)
-function _clipSrcKey(c){ return (c && (c.kind==='analytic'||c.kind==='raw') && !c.mediaId) ? (c.srcHandleId||c.srcBlobId||'') : ''; }
+function _clipSrcRaw(c){ return (c && (c.kind==='analytic'||c.kind==='raw') && !c.mediaId) ? (c.srcHandleId||c.srcBlobId||'') : ''; }
 async function _montResetVideoIdentity(clips, ownerProjId){
   if(!project) return;
   const keys=new Set((clips||[]).map(_clipSrcKey).filter(Boolean));
@@ -10958,6 +10973,7 @@ function aiwinKey(e){ if(!aiwin.open)return; const el=e.target; const tn=(el&&el
   const isTextField=(tn==='textarea'||tn==='select'||(tn==='input'&&!['checkbox','radio','range','button','submit','reset'].includes(it)));
   if(isKB(e,'aiPlay')&&!isTextField){ e.preventDefault(); if(el&&el.blur)el.blur(); aiwinTogglePlay(); return; }
   if(tn==='input'||tn==='textarea'||tn==='select')return;
+  if(aiwin._board&&e.defaultPrevented)return;   // s75 : touche déjà traitée par le tableau tactique
   if(e.key.toLowerCase()==='v'&&!e.metaKey&&!e.ctrlKey&&!e.altKey){ e.preventDefault(); const a=aiwin.action; if(!a)return;
     const wasRec=(mediaRecorder&&mediaRecorder.state==='recording');
     if(wasRec){ stopRec(); aiBar('✅ Voix enregistrée (blancs de +2 s coupés automatiquement).'); } else { startRec(a); aiBar('🎙 Enregistrement de la voix… appuie sur V pour arrêter.'); }
@@ -14653,7 +14669,9 @@ async function transcode(blob,ext){ if(!blob||!blob.size) throw new Error('rendu
   if(!data||!data.length) throw new Error('fichier final vide après encodage');
   try{ ff.deleteFile('in.webm'); ff.deleteFile(out); }catch(e){}
   return new Blob([data.buffer],{type: ext==='mov'?'video/quicktime':'video/mp4'}); }
+async function _mlzFailAlert(m){ let up=true; try{ if(typeof _mlzEngineUp==='function')up=await _mlzEngineUp(); }catch(e){} alert(up?m:_mlzEngineDownMsg()); }
 async function offerDownload(blob,ext){
+  if(ext==='webm'){ try{ const h=new Uint8Array(await blob.slice(4,8).arrayBuffer()); if(h[0]===0x66&&h[1]===0x74&&h[2]===0x79&&h[3]===0x70)ext='mp4'; }catch(e){} }   // s75
   const fname=((window._renderName||project.name||'montage').replace(/\s+/g,'_'))+'_'+new Date().toISOString().slice(0,10)+'.'+ext;
   // RENDU D'UN CLIP (depuis l'onglet Tag/Actions) : progression + résultat visibles PARTOUT, et si « Choisir le
   // dossier » était coché -> vraie fenêtre « où enregistrer », puis aperçu du clip. Sinon : montage classique.
@@ -14776,7 +14794,7 @@ async function _renderAudioWav(clips,total){ try{
       // décoder toute la piste son (45 min). C'était LA partie la plus longue de la génération.
       if(c.kind==='raw'){
         try{ if(window._mAudVk===undefined){ try{ window._mAudVk=await aiEnsureUploaded(); }catch(e){ window._mAudVk=null; } }
-          const vk=window._mAudVk;
+          const vk=((typeof _srcVkFor==='function')&&_srcVkFor(c))||window._mAudVk;
           if(vk){ const rr=await fetch(AI_BASE+'/clip_audio?vkey='+encodeURIComponent(vk)+'&t0='+offs+'&dur='+segDur);
             if(rr&&rr.ok&&rr.status===200){ const abuf=await rr.arrayBuffer();
               if(abuf&&abuf.byteLength>1024){ const sbuf=await _getDecodeCtx().decodeAudioData(abuf);
@@ -14786,6 +14804,7 @@ async function _renderAudioWav(clips,total){ try{
         }catch(e){}
       }
       // Repli (vidéo importée, ou segment indisponible) : ancien décodage du blob complet.
+      if(c.kind==='raw'){ const _sid=c.srcBlobId||c.srcHandleId; if(_sid&&_sid!==project.videoBlobId&&_sid!==project.videoHandleId)continue; }   // s75
       const bid=(c.kind==='raw')?project.videoBlobId:((mediaById(c.mediaId)||{}).blobId);
       const buf=await _decodeBlob(bid); if(!buf||!buf.duration)continue;
       if(offs>=buf.duration)continue;
@@ -14901,7 +14920,7 @@ async function exportMontageServer(){
       for(let a=0;a<4 && !blob;a++){ try{ const vb=await fetch(AI_BASE+url,{cache:'no-store'}); if(vb.ok){ blob=await vb.blob(); } else { ferr='http '+vb.status; } }catch(e){ ferr=(e&&e.message)||String(e); } if(!blob){ mstat('Récupération du fichier… (essai '+(a+1)+'/4)'); await new Promise(r=>setTimeout(r,1200)); } }
       if(blob&&blob.size){ offerDownload(blob,outExt); mstat('✅ '+outExt.toUpperCase()+' téléchargé — rendu serveur ('+nFrames+' images).'); }
       else { mstat('❌ '+ferr); alert('La vidéo est bien assemblée sur le serveur, mais le téléchargement a échoué ('+ferr+').\n\nElle est en sécurité ici :\n'+AI_BASE+url+'\n\nOuvre ce lien dans un onglet pour la récupérer, ou réessaie « Générer ».'); } }
-    else { mstat('❌ Assemblage échoué.'); alert('L\'assemblage a échoué côté serveur :\n'+err); }
+    else { mstat('❌ Assemblage échoué.'); _mlzFailAlert('L\'assemblage a échoué côté serveur :\n'+err); }
   } finally { window._contExport=false; try{ vid.pause(); vid.playbackRate=1; }catch(e){} try{ if(window._mFast)window._mFast.pause(); }catch(e){} /* on GARDE window._mFast (proxy H.264) pour que l'APERÇU du montage continue d'afficher l'image après la génération */ window._srvBusy=false; window._srvStop=false; montageMode=false; engineClips=null; mAssetsDirty=true; $('mGen').textContent='🎬 Générer la vidéo'; }
 }
 // ===================== MOTEUR RAPIDE (façon LiveTag) : décodage NATIF côté serveur =====================
@@ -15088,14 +15107,14 @@ async function _buildOwnerVkMap(clips){
 }
 // s70 : table « source du clip -> clé vidéo moteur » pour TOUT le rendu (montage mono ou multi-matchs).
 async function _buildSrcVkMap(clips, projVkey){
-  const map={}; const keys=[...new Set((clips||[]).map(_clipSrcKey).filter(Boolean))]; const miss=[];
+  const map={}; const keys=[...new Set((clips||[]).map(_clipSrcRaw).filter(Boolean))]; const miss=[];
   for(const k of keys){
     if(projVkey && (k===project.videoHandleId || k===project.videoBlobId)){ map[k]=projVkey; continue; }
     const vk=await _registerClipSource(k); if(vk) map[k]=vk; else miss.push(k);
   }
   return {map, miss};
 }
-function _srcVkFor(c){ if(c && window._clipOwnerVk && window._clipOwnerVk[c.id]) return window._clipOwnerVk[c.id]; const k=_clipSrcKey(c); return (k && window._srcVkMap && window._srcVkMap[k]) || ''; }
+function _srcVkFor(c){ if(c && window._clipOwnerVk && window._clipOwnerVk[c.id]) return window._clipOwnerVk[c.id]; const k=_clipSrcRaw(c); return (k && window._srcVkMap && window._srcVkMap[k]) || ''; }
 async function exportMontageNative(){
   if(window._srvBusy){ _srvCancelNow(); return; }
   const clips=project.timeline.clips;
@@ -15105,8 +15124,8 @@ async function exportMontageNative(){
   const needsVid=clips.some(c=>(c.kind==='analytic'||c.kind==='raw') && !c.mediaId);
   // s70 : clips du match AVEC leur propre source (lien du fichier) : si TOUTES les sources sont connues et
   // différentes de la vidéo « projet », on n'a pas besoin de la vidéo projet (qui peut être celle d'un autre match).
-  const _srcKeys=[...new Set(clips.map(_clipSrcKey).filter(Boolean))];
-  const _noSrc=clips.some(c=>(c.kind==='analytic'||c.kind==='raw') && !c.mediaId && !_clipSrcKey(c));
+  const _srcKeys=[...new Set(clips.map(_clipSrcRaw).filter(Boolean))];
+  const _noSrc=clips.some(c=>(c.kind==='analytic'||c.kind==='raw') && !c.mediaId && !_clipSrcRaw(c));
   const _projIsSrc=_srcKeys.some(k=>k===project.videoHandleId||k===project.videoBlobId);
   const needsProjVid = false;   // s70 : la clé vidéo de chaque clip est retrouvée via SON dossier (voir plus bas)
   // l'aperçu (images figées, dessins) a quand même besoin de la vidéo chargée pour les clips sans source propre
@@ -15126,7 +15145,7 @@ async function exportMontageNative(){
     if(_om.miss.length && !(await _mlzEngineUp())){ alert(_mlzEngineDownMsg()); return; }
     if(_om.miss.length){ alert('La vidéo du match « '+_om.miss.join(' », « ')+' » est introuvable à son emplacement.\n\nBranche le disque externe si elle y est (ou clique « 🎬 Reconnecter la vidéo »), puis relance « Générer ».\n\nLe rendu est annulé pour ne pas mélanger les images d\'un autre match.'); return; }
     // 2) clips sans dossier connu (clips propres au montage) -> leur lien / fichier
-    const _rest=clips.filter(c=>(c.kind==='analytic'||c.kind==='raw') && !c.mediaId && !window._clipOwnerVk[c.id] && _clipSrcKey(c));
+    const _rest=clips.filter(c=>(c.kind==='analytic'||c.kind==='raw') && !c.mediaId && !window._clipOwnerVk[c.id] && _clipSrcRaw(c));
     if(_rest.length){ const _sm=await _buildSrcVkMap(_rest, vkey); window._srcVkMap=_sm.map; }
     const _vals=Object.values(window._clipOwnerVk).concat(Object.values(window._srcVkMap)).filter(Boolean);
     if(!vkey && _vals.length){ const _cnt={}; _vals.forEach(v=>_cnt[v]=(_cnt[v]||0)+1); vkey=Object.keys(_cnt).sort((x,y)=>_cnt[y]-_cnt[x])[0]; }   // clé par défaut = vidéo majoritaire du montage
@@ -15321,7 +15340,7 @@ async function exportMontageNative(){
       let mmOk=false, mmErr='';
       window._mmDiag=null;
       try{ const rr=await fetch(AI_BASE+'/render_match',{method:'POST',body:fd}); const jj=await rr.json().catch(()=>null); if(jj&&jj.ok){ mmOk=true; window._mmDiag=jj; } else { mmErr=(jj&&jj.error)||('http '+rr.status+(jj&&jj.detail?(' — '+JSON.stringify(jj.detail).slice(0,400)):'')); try{ console.error('RENDER_MATCH FAIL', rr.status, jj, 'vkey=', vkey, 'nSegs=', payload.length, 'seg0=', JSON.stringify(payload[0]||null)); }catch(_){} } }catch(e){ mmErr=(e&&e.message)||String(e); }
-      if(!mmOk){ mstat('❌ Décodage natif échoué : '+mmErr); alert('Le décodage natif du match a échoué :\n\n'+mmErr+'\n\nAstuce : la 1re fois, le serveur crée une version optimisée de la vidéo (quelques minutes). Attends que ce soit fini, puis relance « Générer ».'); return; }
+      if(!mmOk){ mstat('❌ Décodage natif échoué : '+mmErr); _mlzFailAlert('Le décodage natif du match a échoué :\n\n'+mmErr+'\n\nAstuce : la 1re fois, le serveur crée une version optimisée de la vidéo (quelques minutes). Attends que ce soit fini, puis relance « Générer ».'); return; }
       try{ console.warn('PERF export render_match ok='+mmOk+' diag='+JSON.stringify(window._mmDiag||{})); }catch(e){}
     }
     try{ window._perfP2=Math.round(performance.now()-_t2); }catch(e){} try{ _gp.stopCreep(); _gp.set(56,'Application des dessins…'); }catch(e){}
@@ -15401,7 +15420,7 @@ async function exportMontageNative(){
           try{ const _P=window._perfP1||{}; mstat('✅ Généré en '+dt+' s — AUDIO '+(((window._perfAudio||0)/1000).toFixed(1))+'s · images '+(((_P.ms||0)/1000).toFixed(1))+'s · décodage '+(((window._perfP2||0)/1000).toFixed(1))+'s · assemblage '+(((window._perfP4||0)/1000).toFixed(1))+'s'); }catch(e){ try{ mstat('✅ Vidéo générée en '+dt+' s — fichier prêt.'); }catch(_){} } }catch(e){} }
       else { mstat('❌ '+ferr); alert('La vidéo est assemblée sur le serveur mais le téléchargement a échoué ('+ferr+') :\n'+AI_BASE+url); } }
     else if(window._srvStop||mStop){ mstat('Rendu arrêté.'); }
-    else { mstat('❌ Assemblage échoué : '+err); alert('L\'assemblage a échoué côté serveur :\n'+err); }
+    else { mstat('❌ Assemblage échoué : '+err); _mlzFailAlert('L\'assemblage a échoué côté serveur :\n'+err); }
   }catch(e){ mstat('❌ Erreur moteur serveur : '+((e&&e.message)||e)); alert('Erreur du moteur serveur : '+((e&&e.message)||e)+'\n\nTu peux réessayer.'); }
   finally { try{ vid.pause(); vid.playbackRate=1; }catch(e){} try{ _gp.end(); }catch(e){} window._srvBusy=false; window._srvStop=false; montageMode=false; engineClips=null; mAssetsDirty=true; $('mGen').textContent='🎬 Générer la vidéo'; }
 }

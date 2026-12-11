@@ -76,6 +76,22 @@ def _tlog(msg):
 app = FastAPI(title="Foot Session Tracker")
 app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])
 
+# s75 : un site web quelconque ouvert dans le navigateur ne doit pas pouvoir piloter le moteur
+# (lire la sauvegarde, réécrire une vidéo…). Pas d'Origin (app Electron, outils locaux) = OK.
+def _origin_ok(o):
+    if not o or o == "null": return True
+    try:
+        from urllib.parse import urlparse as _up
+        h = (_up(o).hostname or "").lower()
+    except Exception:
+        return False
+    return h in ("127.0.0.1", "localhost", "::1", "matchlyz.com", "www.matchlyz.com") or h.endswith(".localhost")
+@app.middleware("http")
+async def _origin_guard(request, call_next):
+    if not _origin_ok(request.headers.get("origin")):
+        return JSONResponse({"error": "origine refusée"}, status_code=403)
+    return await call_next(request)
+
 JOBS = {}
 VID = WORK / "_videos"; VID.mkdir(exist_ok=True)
 VKEYS = {}   # vkey -> chemin de la vidéo en cache (upload une seule fois)
@@ -278,6 +294,9 @@ def license_status():
         r = _lic_post("/rpc/mlz_check", {"p_code": code, "p_machine_id": _machine_id()})
         # s69 : on mémorise l'offre (essentiel / pro) pour le mode hors-ligne
         if isinstance(r, dict) and r.get("ok"): _lic_save({"tier": (r.get("tier") or "pro")})
+        # s75 : réponse sans verdict (erreur 4xx/5xx du serveur de licences, maintenance…) = comme hors-ligne
+        if not (isinstance(r, dict) and "ok" in r):
+            return {"ok": True, "offline": True, "tier": (_lic_load().get("tier") or "pro")}
         return r
     except Exception:
         # tolérance hors-ligne : déjà activé -> on laisse travailler (l'annulation sera vue au retour du réseau)
@@ -382,10 +401,23 @@ _SUIVI_LOCK = threading.Lock()
 # d'un autre…) -> « setCurrentCommandEncoder » -> moteur tué. Ce mutex garantit qu'un seul job IA s'exécute à
 # la fois : le second ATTEND la fin du premier. Fini les deux utilisateurs GPU simultanés.
 _AI_JOB_LOCK = threading.Lock()
-def _suivi_enter():
+def _suivi_enter(tick=None, cancelled=None):
+    """Attend son tour (un seul job IA à la fois). s75 : annulable pendant l'attente (renvoie False) et
+    `tick` appelé toutes les 2 s -> l'app voit que le job est en file, pas planté."""
     global _SUIVI_ACTIVE
-    _AI_JOB_LOCK.acquire()   # bloque tant qu'un autre job IA tourne -> exécution strictement séquentielle
+    while not _AI_JOB_LOCK.acquire(timeout=2.0):
+        try:
+            if cancelled and cancelled(): return False
+        except Exception: pass
+        try:
+            if tick: tick()
+        except Exception: pass
+    try:
+        if cancelled and cancelled():
+            _AI_JOB_LOCK.release(); return False
+    except Exception: pass
     with _SUIVI_LOCK: _SUIVI_ACTIVE += 1
+    return True
 def _ai_exclusive(fn):
     """s73b : route GPU -> attend qu'aucun autre job IA (calibrage, suivi, détection) ne tourne."""
     import functools as _ft, inspect as _insp
@@ -2563,7 +2595,8 @@ async def track1(vkey: str = Form(...), t0: float = Form(0.0), t1: float = Form(
     vp = VKEYS.get(vkey)
     if not vp or not os.path.exists(vp):
         return JSONResponse({"error": "video_absente", "need_file": True}, status_code=409)
-    vp = _ensure_seekable(vp); VKEYS[vkey] = vp   # direct WebM -> MP4 seekable (suivi image par image fiable)
+    import asyncio as _aio
+    vp = await _aio.to_thread(_ensure_seekable, vp); VKEYS[vkey] = vp   # direct WebM -> MP4 seekable (suivi image par image fiable)
     pg = _parse_poly(poly); cl = _parse_cals(cals)
     tk = "nano" if str(tracker).lower().startswith("nano") else "csrt"
     job_id = uuid.uuid4().hex[:10]; d = WORK / job_id; d.mkdir(parents=True, exist_ok=True)
@@ -2572,7 +2605,10 @@ async def track1(vkey: str = Form(...), t0: float = Form(0.0), t1: float = Form(
                     "light": bool(int(light))}
     _t0min = None if (t0min is None or float(t0min) < 0) else float(t0min)
     def _run_track1_guarded(*_a):
-        _suivi_enter()   # suivi en cours -> aucun job ffmpeg GPU en arrière-plan (anti-crash Metal)
+        if not _suivi_enter(cancelled=lambda: JOBS.get(_a[0], {}).get("cancel")):   # s75 : annulé pendant l'attente
+            try: JOBS[_a[0]].update(state="cancelled", msg="Arrêté.")
+            except Exception: pass
+            return
         try: run_track1(*_a)
         finally: _suivi_exit()
     threading.Thread(target=_run_track1_guarded, args=(job_id, vp, float(t0), float(t1), float(x), float(y),
@@ -3150,7 +3186,8 @@ async def put(file: UploadFile = File(...), vkey: str = Form(...)):
             if not chunk:
                 break
             f.write(chunk)
-    VKEYS[vkey] = _ensure_seekable(str(vp))
+    import asyncio as _aio
+    VKEYS[vkey] = await _aio.to_thread(_ensure_seekable, str(vp))
     return {"ok": True}
 
 # ===== ENREGISTREMENT DIRECT : remux -> vidéo lisible/seekable pour le montage =====
@@ -4520,6 +4557,9 @@ def _render_stop_all():
         try: p.kill()
         except Exception: pass
     try: _ALL_PROCS.clear()
+    except Exception: pass
+    try:   # s75 : on relâche le blocage quelques secondes après (le temps que le rendu en cours s'arrête)
+        _t = threading.Timer(8.0, _render_reset_stop); _t.daemon = True; _t.start()
     except Exception: pass
 def _render_reset_stop():
     global _STOP_ALL
@@ -6780,6 +6820,7 @@ _CALIB_PROG = {}    # pid -> {"p":pourcentage, "msg":texte} : progression live d
 # dépassait le délai à son tour et l'app retombait sur 1 seule ancre (terrain affiché à 0 s seulement).
 _CAL_CANCEL = set()   # pid à arrêter (demandé par l'app)
 _CAL_ARMED = set()    # pid de calibrages en cours (dans leur bloc protégé) -> annulables sans risque
+_CAL_QUEUED = set()   # s75 : pid de calibrages EN FILE (attendent leur tour) -> annulables aussi
 class _CalCancelled(Exception):
     pass
 def _cp(pid, p, msg=""):
@@ -6791,7 +6832,7 @@ def _cp(pid, p, msg=""):
 @app.post("/calib_cancel")
 def calib_cancel(pid: str = Form("")):
     """L'app abandonne ce calibrage -> le moteur s'arrête à la prochaine étape et libère le modèle IA."""
-    if pid and pid in _CAL_ARMED:
+    if pid and (pid in _CAL_ARMED or pid in _CAL_QUEUED):
         _CAL_CANCEL.add(pid)
         print("calibrage %s : ANNULATION demandée par l'app" % pid, flush=True)
     return {"ok": True}
@@ -6890,7 +6931,30 @@ def calibrate_smart(vkey: str = Form(...), t0: float = Form(0.0), t1: float = Fo
         except Exception:
             pass
         return _cached
-    _suivi_enter()   # TRÈS TÔT : dès la demande de suivi, on bloque tout job ffmpeg GPU en arrière-plan
+    # s75 : EN FILE derrière un autre job IA -> l'app voit « en file d'attente » (pas de faux « bloqué »),
+    # et un abandon par l'app pendant l'attente est bien pris en compte (avant : le calcul partait quand même plus tard).
+    if pid:
+        _CAL_QUEUED.add(pid); _CALIB_PROG[pid] = {"p": 0, "msg": "en file d'attente…"}
+    _qn = [0]
+    def _qtick():
+        _qn[0] += 2
+        if pid: _CALIB_PROG[pid] = {"p": 0, "msg": "en file d'attente… %ds" % _qn[0]}
+    _got = _suivi_enter(tick=_qtick, cancelled=(lambda: bool(pid) and pid in _CAL_CANCEL))
+    try: _CAL_QUEUED.discard(pid)
+    except Exception: pass
+    if not _got:
+        try: _CAL_CANCEL.discard(pid)
+        except Exception: pass
+        print("  -> calibrage abandonné par l'app pendant l'attente", flush=True)
+        return {"keyframes": [], "n": 0, "cancelled": True}
+    _cached = _CALIB_CACHE.get(_ckey)
+    if _cached and _cached.get("keyframes"):   # calculé par une autre demande pendant l'attente
+        _suivi_exit()
+        try:
+            if pid: _CALIB_PROG[pid] = {"p": 100, "msg": "terminé"}
+        except Exception:
+            pass
+        return _cached
     vp = _resolve_vid(vkey)   # ignore .part / _win_ ; retrouve le vrai match même après redémarrage
     if not vp or not os.path.exists(vp):
         print("  -> vidéo introuvable côté serveur", flush=True)
@@ -7568,7 +7632,8 @@ async def upload(file: UploadFile = File(None),
                 if not chunk:
                     break
                 f.write(chunk)
-        vpath = _ensure_seekable(str(vp))
+        import asyncio as _aio
+        vpath = await _aio.to_thread(_ensure_seekable, str(vp))
         if vkey:
             VKEYS[vkey] = vpath
     if not vpath:
@@ -7582,7 +7647,10 @@ async def upload(file: UploadFile = File(None),
                     "fps": 0, "w": 0, "h": 0, "frames": 0, "dur": 0, "cancel": False}
     pg = _parse_poly(poly); cl = _parse_cals(cals)
     def _run_tracking_guarded(*_a):
-        _suivi_enter()   # s73 : attend la fin d'un calibrage/suivi en cours (2 jobs IA sur le GPU = moteur tué)
+        if not _suivi_enter(cancelled=lambda: JOBS.get(_a[0], {}).get("cancel")):   # s75 : Stop pendant l'attente
+            try: JOBS[_a[0]].update(state="error", msg="Arrêté.")
+            except Exception: pass
+            return
         try: run_tracking(*_a)
         finally: _suivi_exit()
     threading.Thread(target=_run_tracking_guarded,
@@ -7594,8 +7662,8 @@ async def upload(file: UploadFile = File(None),
 @app.get("/status/{job_id}")
 def status(job_id: str):
     j = JOBS.get(job_id)
-    if not j:
-        return JSONResponse({"error": "inconnu"}, status_code=404)
+    if not j:   # s75 : moteur redémarré -> job perdu : on le dit (les écrans gèrent « error »)
+        return {"state": "error", "progress": 0, "msg": "Le moteur a redémarré — relance le suivi."}
     return {k: j.get(k) for k in ("state", "progress", "msg", "fps", "w", "h", "frames", "dur", "name")}
 
 @app.post("/cancel/{job_id}")
@@ -7725,6 +7793,12 @@ def _warmup_models():
     # ne s'accumulent jamais, même entre deux rendus. Ne touche JAMAIS les vidéos référencées (à leur emplacement).
     try: _prune_video_cache(20.0)
     except Exception: pass
+    try:   # s75 : vieux dossiers de suivi IA (clip découpé, pistes) -> jamais nettoyés avant
+        import time as _tm, shutil as _sh
+        for _d in WORK.iterdir():
+            if _d.is_dir() and re.fullmatch(r"[0-9a-f]{10}", _d.name) and (_tm.time() - _d.stat().st_mtime) > 3 * 86400:
+                _sh.rmtree(_d, ignore_errors=True)
+    except Exception: pass
     try: _prune_rec_cache(3.0)
     except Exception: pass
     if _IS_WIN:   # s73 : PC -> accélération du suivi joueurs préparée en fond (rien à faire pour l'utilisateur)
@@ -7742,12 +7816,15 @@ def _warmup_models():
         _mem = 0
     if _mem >= 15.5e9 and _os.environ.get("MATCHLYZ_NO_WARMUP") != "1" and _os.environ.get("MATCHLYZ_WARMUP") != "1":
         def _wp():
+            _suivi_enter()
             try:
                 import numpy as _np
                 get_pnl(); pnl_field_pts(_np.zeros((720, 1280, 3), dtype="uint8"))
                 print("Calibrage terrain préchargé (Mac %.0f Go) — 1er Suivi IA sans attente." % (_mem / 1e9), flush=True)
             except Exception as _e:
                 print("préchargement calibrage:", _e, flush=True)
+            finally:
+                _suivi_exit()
         threading.Thread(target=_wp, daemon=True).start()
     if _os.environ.get("MATCHLYZ_WARMUP") != "1":
         return
