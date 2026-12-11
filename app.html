@@ -4470,7 +4470,7 @@ function save(){ if(!project)return;
   project.updated=Date.now(); mAssetsDirty=true; $('saveState').textContent='enregistrement…';
   clearTimeout(saveT); saveT=setTimeout(async()=>{ const ok=await dbPut('projects',project);
     // Si un montage ENREGISTRÉ (document) est ouvert, on le resynchronise à CHAQUE sauvegarde -> plus de perte au rechargement.
-    let okM=true; try{ if(typeof _montDoc!=='undefined' && _montDoc){ const d=await montSaveCurrent(window._montName,true); okM=!!d; } }catch(e){ okM=false; }
+    let okM=true; try{ if(typeof _montDoc!=='undefined' && _montDoc && _montDocOwns()){ const d=await montSaveCurrent(window._montName,true); okM=!!d; } }catch(e){ okM=false; }
     if(ok&&okM){ $('saveState').textContent='enregistré'; try{ autoBackupToServer(); }catch(e){} }
     else { $('saveState').textContent='⚠ échec sauvegarde'; try{ autoRescueExport(); }catch(e){} if(!window._saveErrShown){ window._saveErrShown=true; setTimeout(()=>{window._saveErrShown=false;},15000); try{ alert('⚠️ Échec d\'enregistrement — tes dernières modifications ne sont peut-être PAS sauvegardées.\n\nPar sécurité, un FICHIER DE SECOURS de ton travail vient d\'être téléchargé (…— SECOURS ….fsbak). Garde-le.\n\nCause probable : espace de stockage plein. Fais de la place (vide la Corbeille / bouton 🧹 Nettoyer le stockage), puis refais une petite modif pour relancer la sauvegarde. Tu pourras réimporter le fichier de secours via Réglages → Sauvegarde → « Importer une sauvegarde ».'); }catch(e){} } }
   },400); }
@@ -5283,7 +5283,8 @@ async function sendSelectionToMontage(anchorEl){
   if(list.length){ items.push({sep:true}); items.push({label:'📚 Ajouter à un montage enregistré ▸', sub:true, fn:()=>showMenu(x,y, list.map(d=>({label:(d.name||'Montage')+'  ·  '+(((d.data&&d.data.clips)||[]).filter(c=>c.kind!=='audio').length)+' clip(s)', fn:()=>tagAddToDoc(d.id,acts)})).concat([{sep:true},{label:'← retour',sub:true,fn:()=>sendSelectionToMontage(anchorEl)}])) }); }
   showMenu(x,y,items);
 }
-async function tagAddToCurrent(acts){ let n=0; for(const a of acts){ try{ await addAnalyticToTimeline(a); n++; }catch(e){} } tagSel.clear(); try{refreshTagSel();renderSelbar();renderLibrary($('pane'));}catch(e){} try{ aiBar(n+' action(s) ajoutée(s) au montage courant.'); setTimeout(aiBarHide,1800); }catch(e){} }
+async function tagAddToCurrent(acts){ if(_montDoc && !_montDocOwns()){ const its=acts.map(a=>({a, blobId:project.videoBlobId||null, handleId:project.videoHandleId||null, video:project.videoName||'', projName:project.name||''})); let r={added:0}; try{ r=await apAppendToMontDoc(_montDoc,its); }catch(e){} tagSel.clear(); try{refreshTagSel();renderSelbar();renderLibrary($('pane'));}catch(e){} try{ aiBar((r.added||0)+' action(s) ajoutée(s) au montage « '+(window._montName||'Montage')+' ».'); setTimeout(aiBarHide,1800); }catch(e){} return; }
+  let n=0; for(const a of acts){ try{ await addAnalyticToTimeline(a); n++; }catch(e){} } tagSel.clear(); try{refreshTagSel();renderSelbar();renderLibrary($('pane'));}catch(e){} try{ aiBar(n+' action(s) ajoutée(s) au montage courant.'); setTimeout(aiBarHide,1800); }catch(e){} }
 async function tagMontageNew(acts){ const nm=prompt('Nom du nouveau montage :','Montage'); if(nm==null)return; _montDoc=null; window._montName=(nm.trim()||'Montage'); if(!project.media)project.media=[]; project.timeline={clips:[]}; for(const a of acts){ try{ await addAnalyticToTimeline(a); }catch(e){} } try{ await montSaveCurrent(window._montName,true); }catch(e){} tagSel.clear(); try{ openMontage(); }catch(e){} try{ setNav('montage'); }catch(e){} }
 async function tagAddToDoc(docId,acts){ try{ await openMontageDoc(docId); }catch(e){} for(const a of acts){ try{ await addAnalyticToTimeline(a); }catch(e){} } try{ await montSaveCurrent(window._montName,true); }catch(e){} tagSel.clear(); }
 function usedTags(){ const s=[]; (project?project.actions:[]).forEach(a=>(a&&a.tags||[]).forEach(t=>{if(!s.includes(t))s.push(t);})); return s; }
@@ -10421,7 +10422,11 @@ let _montDoc=null;
 async function montLibList(){ try{ const a=await dbAll('montages'); return (a||[]).sort((x,y)=>(y.updated||0)-(x.updated||0)); }catch(e){ return []; } }
 async function montLibDelete(id){ try{ await dbDel('montages',id); }catch(e){} try{ await gcSweepSilent(id); }catch(e){} }
 function montUsedMedia(pj){ pj=pj||project; const used=new Set(); ((pj.timeline&&pj.timeline.clips)||[]).forEach(c=>{ if(c.mediaId)used.add(c.mediaId); }); return (pj.media||[]).filter(m=>used.has(m.id)).map(m=>JSON.parse(JSON.stringify(m))); }
-async function montSaveCurrent(name,silent){ if(!project){ alert('Ouvre un dossier.'); return null; } const id=_montDoc||('mont_'+Date.now()+'_'+Math.random().toString(36).slice(2,6)); _montDoc=id;
+function _montDocOwns(){ return !_montDoc || !window._montDocPid || !project || window._montDocPid===project.id; }
+async function montSaveCurrent(name,silent){ if(!project){ alert('Ouvre un dossier.'); return null; }
+  if(silent && !_montDocOwns()) return null;   // s74 : autre espace ouvert (Tags du match) -> on ne touche pas au montage enregistré
+  if(!_montDoc || !silent) window._montDocPid=project.id;
+  const id=_montDoc||('mont_'+Date.now()+'_'+Math.random().toString(36).slice(2,6)); _montDoc=id;
   if(name)window._montName=name;
   const _clips=JSON.parse(JSON.stringify((project.timeline&&project.timeline.clips)||[]));
   // GARDE-FOU ANTI-PERTE : on n'écrase JAMAIS un montage déjà enregistré NON VIDE par une timeline VIDE.
@@ -10518,7 +10523,7 @@ async function montOpenIndependent(clips,media,name,docId,mClipActions,vidId,own
       if(!project.videoSize&&op.videoSize)project.videoSize=op.videoSize;
       if(project.videoHandleId||project.videoBlobId||project.videoPath)break; } }catch(e){} }catch(e){} }
   if(!project.media)project.media=[]; (media||[]).forEach(m=>{ if(!project.media.some(x=>x.id===m.id))project.media.push(JSON.parse(JSON.stringify(m))); });
-  project.timeline={clips:cl}; if(Array.isArray(tracks)&&tracks.length)project.timeline.tracks=JSON.parse(JSON.stringify(tracks));   // s70d : pistes du montage restaurées (textes au-delà de la 5e piste)
+  project.timeline={clips:cl}; window._montDocPid=project.id; if(Array.isArray(tracks)&&tracks.length)project.timeline.tracks=JSON.parse(JSON.stringify(tracks));   // s70d : pistes du montage restaurées (textes au-delà de la 5e piste)
   try{save();}catch(e){}
   const g=document.getElementById('montGallery'); if(g)g.style.display='none'; try{openMontage();}catch(e){} try{setNav('montage');}catch(e){} }
 async function openMontageDoc(id){ const d=await dbGet('montages',id); if(!d)return; await montOpenIndependent((d.data&&d.data.clips)||[], (d.data&&d.data.media)||[], d.name, id, (d.data&&d.data.mClipActions)||[], d.vid||null, d.projId||null, (d.data&&d.data.tracks)||null); }
@@ -10733,7 +10738,7 @@ async function apAppendToMontDoc(docId,chosen){ const d=await dbGet('montages',d
   let start=0; d.data.clips.forEach(c=>{ if(c.kind==='text')return; const e=(c.start||0)+(c.dur||0); if(e>start)start=e; });
   let added=0,skipped=0; for(const it of chosen){ const dur=await _apBuildAnalyticInto(it,start,d.data.clips,d.data.media,d.data.mClipActions); if(dur==null){ skipped++; continue; } start+=dur; added++; }
   d.updated=Date.now(); try{ await dbPut('montages',d); }catch(e){}
-  if(_montDoc===d.id&&project){ const _trk=(project.timeline&&project.timeline.tracks)||null; project.timeline={clips:JSON.parse(JSON.stringify(d.data.clips))}; if(_trk)project.timeline.tracks=_trk; (d.data.media||[]).forEach(mm=>{ if(!project.media.some(x=>x.id===mm.id))project.media.push(JSON.parse(JSON.stringify(mm))); }); project.mClipActions=project.mClipActions||[]; (d.data.mClipActions||[]).forEach(aa=>{ if(!project.mClipActions.some(x=>x.id===aa.id))project.mClipActions.push(JSON.parse(JSON.stringify(aa))); }); try{save();}catch(e){} try{ mAssetsDirty=true; }catch(e){} try{if(!$('montage').classList.contains('hidden')){ renderMediaLib(); renderClipsLib(); renderMTL(); drawStaticAt(mPlayT); }}catch(e){} }
+  if(_montDoc===d.id&&project&&_montDocOwns()){ const _trk=(project.timeline&&project.timeline.tracks)||null; project.timeline={clips:JSON.parse(JSON.stringify(d.data.clips))}; if(_trk)project.timeline.tracks=_trk; (d.data.media||[]).forEach(mm=>{ if(!project.media.some(x=>x.id===mm.id))project.media.push(JSON.parse(JSON.stringify(mm))); }); project.mClipActions=project.mClipActions||[]; (d.data.mClipActions||[]).forEach(aa=>{ if(!project.mClipActions.some(x=>x.id===aa.id))project.mClipActions.push(JSON.parse(JSON.stringify(aa))); }); try{save();}catch(e){} try{ mAssetsDirty=true; }catch(e){} try{if(!$('montage').classList.contains('hidden')){ renderMediaLib(); renderClipsLib(); renderMTL(); drawStaticAt(mPlayT); }}catch(e){} }
   return {added,skipped}; }
 async function apMontagePicker(){ const chosen=apCheckedItems(); if(!chosen.length){ apStatus('Coche au moins une action à ajouter.'); return; }
   const list=await montLibList();
