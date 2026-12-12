@@ -2976,7 +2976,15 @@ async function openProject(id){
   $('projName').textContent=project.name;
   $('home').classList.add('hidden'); $('editor').classList.remove('hidden'); setNav('tag');
   liveMode=false; try{vid.srcObject=null;}catch(e){} $('liveBanner').classList.add('hidden');
+  try{ _s76ResetTagOverlays(); }catch(e){}   // s76 : rien du dossier précédent ne reste affiché sur la vidéo
   vid.removeAttribute('src'); vid.load(); refreshVidBtn(); renderTags(); renderAll(); tryAutoVideo();
+}
+function _s76ResetTagOverlays(){
+  try{ hideOvl(); }catch(e){}                                   // arrêt sur image (fond noir + image figée)
+  try{ holding=false; shownSet.clear(); }catch(e){}
+  window._tagHoldT=null; window._tagHoldFz=null; window._tagHoldAct=null;   // gel Suivi IA en cours
+  try{ if(trk.active){ trk.active=false; trk.action=null; trk.track=null; trk.pending=null; } }catch(e){}
+  try{ const cc=document.getElementById('trkcv'); if(cc){ cc.getContext('2d').clearRect(0,0,cc.width,cc.height); } }catch(e){}   // dessins / faisceau
 }
 $('backHome').onclick=()=>{ $('ovrl').classList.add('hidden'); $('montage').classList.add('hidden'); if(currentPlayerId){ $('editor').classList.add('hidden'); $('home').classList.remove('hidden'); renderPlayer(currentPlayerId); setNav('home'); } else navTo('home'); };
 
