@@ -16306,5 +16306,28 @@ function mlzUpsell(feat){
   setInterval(tick, 5000);
 })();
 </script>
+<script>
+/* s79 : bandeau « nouvelle version à installer » — seulement dans les ANCIENNES apps de bureau (avant 1.1.0). */
+(function(){
+  try{
+    if(!window.__isElectron || window.__mlzChannel) return;
+    var K='mlz_s79_later'; var t=+(localStorage.getItem(K)||0);
+    if(t && Date.now()-t < 24*3600*1000) return;
+    function show(){
+      if(document.getElementById('mlzS79Bar')) return;
+      var b=document.createElement('div'); b.id='mlzS79Bar';
+      b.style.cssText='position:fixed;left:50%;top:12px;transform:translateX(-50%);z-index:2147483000;background:#0b0f0e;color:#eafff5;border:1px solid #00e08f;border-radius:12px;padding:12px 16px;display:flex;gap:12px;align-items:center;font:14px -apple-system,Segoe UI,Arial,sans-serif;box-shadow:0 8px 30px rgba(0,0,0,.5);max-width:92vw';
+      b.innerHTML='<span>🔄 <b>Nouvelle version de MatchLyz</b> : installe-la pour continuer à recevoir les mises à jour. Tes analyses sont conservées.</span>'
+        +'<button id="mlzS79Go" style="background:#00e08f;color:#04120c;border:0;border-radius:8px;padding:7px 12px;font-weight:700;cursor:pointer">Télécharger</button>'
+        +'<button id="mlzS79Later" style="background:transparent;color:#9fc7b6;border:1px solid #2a3b34;border-radius:8px;padding:7px 10px;cursor:pointer">Plus tard</button>';
+      document.body.appendChild(b);
+      document.getElementById('mlzS79Go').onclick=function(){ try{ window.open('https://matchlyz.com/#download','_blank'); }catch(e){} };
+      document.getElementById('mlzS79Later').onclick=function(){ try{ localStorage.setItem(K,String(Date.now())); }catch(e){} b.remove(); };
+    }
+    if(document.readyState==='loading') document.addEventListener('DOMContentLoaded',function(){ setTimeout(show,2500); });
+    else setTimeout(show,2500);
+  }catch(e){}
+})();
+</script>
 </body>
 </html>
