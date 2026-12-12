@@ -86,10 +86,35 @@ def _origin_ok(o):
     except Exception:
         return False
     return h in ("127.0.0.1", "localhost", "::1", "matchlyz.com", "www.matchlyz.com") or h.endswith(".localhost")
+_LIC_GATE = {"t": 0.0, "r": None}
+_LIC_FREE = ("/license/", "/alive", "/status/", "/calib_progress", "/render_progress", "/vid_status/", "/have/",
+             "/part_size/", "/cancel/", "/calib_cancel", "/render_cancel", "/import_convert_cancel", "/backup_",
+             "/engine_diag", "/ai_status", "/studio")
+_LIC_PRO = ("/track1", "/detect", "/autocal", "/snap_manual", "/calibrate_clip", "/calibrate_smart",
+            "/propagate_calib", "/upload", "/shots", "/ai_debug", "/pnl_")
+def _lic_gate_state():
+    now = time.time()
+    if _LIC_GATE["r"] is None or now - _LIC_GATE["t"] > 600:
+        try: _LIC_GATE["r"] = license_status()
+        except Exception: _LIC_GATE["r"] = {"ok": True, "offline": True}
+        _LIC_GATE["t"] = now
+    return _LIC_GATE["r"]
+def _lic_gate_reset():
+    _LIC_GATE["r"] = None
+
 @app.middleware("http")
 async def _origin_guard(request, call_next):
     if not _origin_ok(request.headers.get("origin")):
         return JSONResponse({"error": "origine refusée"}, status_code=403)
+    # s77 : sans licence valide, le moteur ne calcule rien (pages, fichiers et licence restent accessibles)
+    _pth = request.url.path or "/"
+    if LICENSE_SERVER_URL and request.method == "POST" and not _pth.startswith(_LIC_FREE):
+        import anyio
+        _st = await anyio.to_thread.run_sync(_lic_gate_state)
+        if not (isinstance(_st, dict) and _st.get("ok")):
+            return JSONResponse({"error": "licence", "detail": (_st or {}).get("error")}, status_code=402)
+        if _pth.startswith(_LIC_PRO) and _st.get("tier") == "essentiel":
+            return JSONResponse({"error": "pro_requis"}, status_code=402)
     return await call_next(request)
 
 JOBS = {}
@@ -212,8 +237,32 @@ def _machine_id():
         try:
             if _LIC_FILE.exists(): mid = json.loads(_LIC_FILE.read_text()).get("mid")
         except Exception: mid = None
+        if not mid and _plat.system() == "Windows":   # s77 : identifiant stable du PC (ne change pas en supprimant un fichier)
+            try:
+                import winreg as _wr
+                _k = _wr.OpenKey(_wr.HKEY_LOCAL_MACHINE, r"SOFTWARE\Microsoft\Cryptography", 0, _wr.KEY_READ | getattr(_wr, "KEY_WOW64_64KEY", 0))
+                _g = _wr.QueryValueEx(_k, "MachineGuid")[0]
+                if _g: mid = "win-" + str(_g).strip().lower()
+            except Exception:
+                mid = None
         if not mid: mid = uuid.uuid4().hex
     return mid
+
+def _hw_mid():
+    """s78 : identifiant matériel seul (jamais lu dans un fichier modifiable). None si indisponible."""
+    try:
+        if _plat.system() == "Darwin":
+            out = subprocess.check_output(["ioreg", "-rd1", "-c", "IOPlatformExpertDevice"], text=True)
+            m = re.search(r'"IOPlatformUUID"\s*=\s*"([^"]+)"', out)
+            return m.group(1) if m else None
+        if _plat.system() == "Windows":
+            import winreg as _wr
+            _k = _wr.OpenKey(_wr.HKEY_LOCAL_MACHINE, r"SOFTWARE\Microsoft\Cryptography", 0, _wr.KEY_READ | getattr(_wr, "KEY_WOW64_64KEY", 0))
+            _g = _wr.QueryValueEx(_k, "MachineGuid")[0]
+            return ("win-" + str(_g).strip().lower()) if _g else None
+    except Exception:
+        return None
+    return None
 
 def _lic_load():
     try: return json.loads(_LIC_FILE.read_text())
@@ -222,6 +271,8 @@ def _lic_load():
 def _lic_save(d):
     try:
         cur = _lic_load(); cur.update(d); _LIC_FILE.write_text(json.dumps(cur))
+    except Exception: pass
+    try: _LIC_GATE["r"] = None
     except Exception: pass
 
 import ssl as _ssl
@@ -235,7 +286,7 @@ def _lic_ctx():
         except Exception:
             return None
 
-def _lic_post(path, data):
+def _lic_post(path, data, verified_only=False):
     # Backend Supabase (RPC) : corps JSON + clé publiable dans les en-têtes.
     body = json.dumps(data).encode()
     req = _ulr.Request(LICENSE_SERVER_URL + path, data=body)
@@ -253,6 +304,7 @@ def _lic_post(path, data):
         except Exception:
             raise
     except Exception:
+        if verified_only: raise   # s77 : vérification de licence -> jamais sans contrôle du certificat
         # Repli macOS (certificats système non installés) : contexte non vérifié, TLS toujours chiffré.
         _unv = _ssl.create_default_context(); _unv.check_hostname = False; _unv.verify_mode = _ssl.CERT_NONE
         with _ulr.urlopen(req, timeout=30, context=_unv) as r:
@@ -270,37 +322,66 @@ def license_activate(code: str = Form(...)):
         r = _lic_post("/rpc/mlz_activate", {"p_code": code.strip().upper(), "p_machine_id": mid, "p_machine_name": _plat.node()})
     except Exception:
         return JSONResponse({"ok": False, "error": "serveur_injoignable"}, status_code=503)
-    if r.get("ok"): _lic_save({"code": code.strip().upper(), "mid": mid, "tier": (r.get("tier") or "pro")})
+    if r.get("ok"): _lic_save({"code": code.strip().upper(), "mid": mid, "tier": (r.get("tier") or "pro"), "last_ok": time.time(), "exp": r.get("expires_at"), "kind": r.get("kind"), "trial": False})
     return r
 
 @app.post("/license/trial")
 def license_trial(email: str = Form(...)):
     if not LICENSE_SERVER_URL: return {"ok": True, "disabled": True}
-    mid = _machine_id()
+    mid = _hw_mid() or _machine_id()   # s78 : l'essai est lié au matériel
     try:
         r = _lic_post("/rpc/mlz_trial", {"p_email": email.strip(), "p_machine_id": mid, "p_machine_name": _plat.node()})
     except Exception:
         return JSONResponse({"ok": False, "error": "serveur_injoignable"}, status_code=503)
     if r.get("ok"):
-        _lic_save({"code": r.get("code"), "mid": mid, "trial": True, "tier": (r.get("tier") or "pro")})
+        _lic_save({"code": r.get("code"), "mid": mid, "trial": True, "tier": (r.get("tier") or "pro"), "last_ok": time.time(), "exp": r.get("expires_at"), "kind": "trial"})
     return r
 
 @app.get("/license/status")
+def license_status_route():
+    r = license_status(); _LIC_GATE["r"] = r; _LIC_GATE["t"] = time.time(); return r
+
 def license_status():
     if not LICENSE_SERVER_URL: return {"ok": True, "disabled": True}
     code = _lic_load().get("code")
     if not code: return {"ok": False, "error": "non_active"}
     try:
-        r = _lic_post("/rpc/mlz_check", {"p_code": code, "p_machine_id": _machine_id()})
+        r = _lic_post("/rpc/mlz_check", {"p_code": code, "p_machine_id": _machine_id()}, verified_only=True)
         # s69 : on mémorise l'offre (essentiel / pro) pour le mode hors-ligne
-        if isinstance(r, dict) and r.get("ok"): _lic_save({"tier": (r.get("tier") or "pro")})
+        if isinstance(r, dict) and r.get("ok") and r.get("kind") == "trial":   # s78 : essai = ce PC-là, matériel compris
+            _hw = _hw_mid()
+            if _hw and _hw != _machine_id():
+                return {"ok": False, "error": "essai_deja_utilise_ordinateur"}
+        if isinstance(r, dict) and r.get("ok"):
+            _lic_save({"tier": (r.get("tier") or "pro"), "last_ok": time.time(), "exp": r.get("expires_at"), "kind": r.get("kind")})
         # s75 : réponse sans verdict (erreur 4xx/5xx du serveur de licences, maintenance…) = comme hors-ligne
         if not (isinstance(r, dict) and "ok" in r):
-            return {"ok": True, "offline": True, "tier": (_lic_load().get("tier") or "pro")}
+            return _lic_offline()
         return r
     except Exception:
-        # tolérance hors-ligne : déjà activé -> on laisse travailler (l'annulation sera vue au retour du réseau)
-        return {"ok": True, "offline": True, "tier": (_lic_load().get("tier") or "pro")}
+        # tolérance hors-ligne : déjà activé -> on laisse travailler, mais pas indéfiniment (s77)
+        return _lic_offline()
+
+_LIC_GRACE_DAYS = 14
+def _lic_offline():
+    """s77 : sans réponse du serveur de licences -> on laisse travailler au plus 14 jours depuis la dernière
+    vérification réussie, et jamais au-delà de la date de fin (essai terminé = bloqué même hors-ligne)."""
+    d = _lic_load()
+    now = time.time()
+    last = d.get("last_ok")
+    if not last:   # installations d'avant s77 : le délai démarre maintenant
+        last = now; _lic_save({"last_ok": now})
+    exp = d.get("exp")
+    if exp:
+        try:
+            from datetime import datetime as _dt
+            if _dt.fromisoformat(str(exp).replace("Z", "+00:00")).timestamp() < now:
+                return {"ok": False, "error": ("essai_termine" if d.get("trial") or d.get("kind") == "trial" else "expire")}
+        except Exception:
+            pass
+    if now - float(last) > _LIC_GRACE_DAYS * 86400:
+        return {"ok": False, "error": "serveur_injoignable"}
+    return {"ok": True, "offline": True, "tier": (d.get("tier") or "pro")}
 
 @app.post("/license/release")
 def license_release():
@@ -309,7 +390,7 @@ def license_release():
     if code:
         try: _lic_post("/rpc/mlz_release", {"p_code": code, "p_machine_id": _machine_id()})
         except Exception: pass
-    _lic_save({"code": None}); return {"ok": True}
+    _lic_save({"code": None}); _lic_gate_reset(); return {"ok": True}
 
 def cut_segment(src, t0, dur, outp):
     """Découpe rapide [t0, t0+dur] avec ffmpeg (seek rapide + ré-encodage léger)."""
