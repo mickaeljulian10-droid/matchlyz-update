@@ -928,6 +928,11 @@ const I18N_TR = {
   "Double-clic sur la barre = valeur par défaut":"Double-click the bar = default value",
   "Effacer":"Clear",
   "Essai gratuit 15 jours":"15-day free trial",
+  "Essaie MatchLyz Pro gratuitement":"Try MatchLyz Pro for free",
+  "15 jours, toutes les fonctions, sans carte bancaire.":"15 days, every feature, no credit card.",
+  "J’ai déjà un code":"I already have a code",
+  "Voir les offres":"See plans",
+  "Retrouve ton accès MatchLyz":"Get back into MatchLyz",
   "Faible":"Low",
   "Fermer":"Close",
   "Fond":"Background",
@@ -1865,6 +1870,11 @@ const I18N_TR = {
   "Double-clic sur la barre = valeur par défaut":"Doble clic en la barra = valor por defecto",
   "Effacer":"Borrar",
   "Essai gratuit 15 jours":"Prueba gratuita de 15 días",
+  "Essaie MatchLyz Pro gratuitement":"Prueba MatchLyz Pro gratis",
+  "15 jours, toutes les fonctions, sans carte bancaire.":"15 días, todas las funciones, sin tarjeta.",
+  "J’ai déjà un code":"Ya tengo un código",
+  "Voir les offres":"Ver las ofertas",
+  "Retrouve ton accès MatchLyz":"Recupera tu acceso a MatchLyz",
   "Faible":"Baja",
   "Fermer":"Cerrar",
   "Fond":"Fondo",
@@ -16243,20 +16253,38 @@ function mlzUpsell(feat){
   ov.innerHTML='<div style="width:90%;max-width:420px;text-align:center;color:#eaf3ef;background:linear-gradient(180deg,#10171b,#0c1215);border:1px solid rgba(0,224,143,.38);border-radius:24px;padding:42px 36px;box-shadow:0 0 60px rgba(0,224,143,.18),0 0 0 1px rgba(0,224,143,.06),inset 0 1px 0 rgba(255,255,255,.04)">'
    +'<img src="'+TILE+'" style="width:104px;height:104px;border-radius:24px;margin-bottom:18px;box-shadow:0 0 30px rgba(0,224,143,.25)">'
    +'<div style="font-family:\'Space Grotesk\',\'Inter\',sans-serif;font-weight:700;font-size:30px;letter-spacing:-1px;color:#fff">MATCH<span style="color:#12E58A">LYZ</span></div>'
-   +'<div style="font-size:13px;opacity:.8;margin:10px 0 20px">Active ton application avec le code re\u00e7u par email.</div>'
-   +'<input id="mlzCode" placeholder="MLZ-XXXX-XXXX-XXXX" autocomplete="off" style="width:100%;box-sizing:border-box;padding:13px;border-radius:11px;border:1px solid #263531;background:#12201b;color:#fff;text-align:center;letter-spacing:2px;font-size:15px;text-transform:uppercase;font-family:Montserrat,Arial">'
-   +'<div id="mlzMsg" style="min-height:18px;font-size:13px;margin:11px 0;color:#ff9a9a"></div>'
-   +'<button id="mlzBtn" style="width:100%;padding:13px;border:0;border-radius:11px;background:#12E58A;color:#04140d;font-weight:800;font-size:15px;cursor:pointer;font-family:Montserrat,Arial">Activer</button>'
-   +'<div style="display:flex;align-items:center;gap:10px;margin:20px 0 14px;opacity:.45;font-size:11px;letter-spacing:1px"><div style="flex:1;height:1px;background:#263531"></div>OU<div style="flex:1;height:1px;background:#263531"></div></div>'
-   +'<input id="mlzEmail" type="email" placeholder="ton@email.com" autocomplete="off" style="width:100%;box-sizing:border-box;padding:12px;border-radius:11px;border:1px solid #263531;background:#12201b;color:#fff;text-align:center;font-size:14px;font-family:Montserrat,Arial">'
-   +'<button id="mlzTrialBtn" style="width:100%;margin-top:10px;padding:12px;border:1px solid #12E58A;border-radius:11px;background:transparent;color:#12E58A;font-weight:700;font-size:14px;cursor:pointer;font-family:Montserrat,Arial">Essai gratuit 15 jours</button>'
-   +'<div style="font-size:11px;opacity:.5;margin-top:16px;letter-spacing:1px">1 essai gratuit = 1 e-mail + 1 ordinateur. G\u00e8re ton abonnement depuis l\u2019email re\u00e7u.</div>' +'<div id="mlzMailInfo" style="font-size:11px;opacity:.5;margin-top:8px;line-height:1.5">En d\u00e9marrant l\u2019essai, tu recevras quelques conseils par e-mail, puis nos offres et la lettre MatchLyz. D\u00e9sinscription en 1 clic. <a href="https://matchlyz.com/confidentialite.html" target="_blank" style="color:inherit;text-decoration:underline">Confidentialit\u00e9</a></div>'
+   +'<div id="mlzLead" style="font-size:17px;font-weight:700;margin:14px 0 4px">Essaie MatchLyz Pro gratuitement</div>'
+   +'<div id="mlzSub" style="font-size:13px;opacity:.75;margin:0 0 18px">15 jours, toutes les fonctions, sans carte bancaire.</div>'
+   +'<div id="mlzMsg" role="alert" style="min-height:18px;font-size:13px;margin:0 0 10px;color:#ff9a9a"></div>'
+   +'<div id="mlzTrialBox">'
+   +'<input id="mlzEmail" type="email" placeholder="ton@email.com" autocomplete="off" style="width:100%;box-sizing:border-box;padding:14px;border-radius:11px;border:1px solid #2f4a40;background:#12201b;color:#fff;text-align:center;font-family:Montserrat,Arial;font-size:15px">'
+   +'<button id="mlzTrialBtn" style="width:100%;margin-top:10px;padding:15px;border:0;border-radius:11px;background:#12E58A;color:#04140d;font-weight:800;font-size:16px;cursor:pointer;font-family:Montserrat,Arial">Essai gratuit 15 jours</button>'
+   +'<div id="mlzMailInfo" style="font-size:11px;opacity:.5;margin-top:8px;line-height:1.5">En d\u00e9marrant l\u2019essai, tu recevras quelques conseils par e-mail, puis nos offres et la lettre MatchLyz. D\u00e9sinscription en 1 clic. <a href="https://matchlyz.com/confidentialite.html" target="_blank" style="color:inherit;text-decoration:underline">Confidentialit\u00e9</a></div>'
+   +'</div>'
+   +'<a id="mlzBuy" href="https://matchlyz.com/#tarifs" target="_blank" style="display:none;box-sizing:border-box;width:100%;padding:15px;border-radius:11px;background:#12E58A;color:#04140d;font-weight:800;font-size:16px;text-decoration:none">Voir les offres</a>'
+   +'<button id="mlzHave" style="margin-top:20px;padding:8px;border:0;background:transparent;color:#eaf3ef;opacity:.8;font-size:13px;text-decoration:underline;cursor:pointer;font-family:Montserrat,Arial">J\u2019ai d\u00e9j\u00e0 un code</button>'
+   +'<div id="mlzCodeBox" style="display:none;margin-top:10px">'
+   +'<input id="mlzCode" placeholder="MLZ-XXXX-XXXX-XXXX" autocomplete="off" style="width:100%;box-sizing:border-box;padding:14px;border-radius:11px;border:1px solid #2f4a40;background:#12201b;color:#fff;text-align:center;font-family:Montserrat,Arial;letter-spacing:2px;font-size:15px;text-transform:uppercase">'
+   +'<button id="mlzBtn" style="width:100%;margin-top:10px;padding:13px;border:1px solid #12E58A;border-radius:11px;background:transparent;color:#12E58A;font-weight:700;font-size:14px;cursor:pointer;font-family:Montserrat,Arial">Activer</button>'
+   +'</div>'
    +'</div>';
   document.body.appendChild(ov);
   var msg=ov.querySelector('#mlzMsg'), btn=ov.querySelector('#mlzBtn'), inp=ov.querySelector('#mlzCode');
   var em=ov.querySelector('#mlzEmail'), tbtn=ov.querySelector('#mlzTrialBtn');
   var ERR={code_inconnu:'Code introuvable.',code_invalide:'Code introuvable.',abonnement_inactif:'Abonnement inactif ou annul\u00e9.',abonnement_annule:'Abonnement inactif ou annul\u00e9.',postes_max:'Nombre d\u2019ordinateurs maximum atteint pour ce code.',code_deja_utilise:'Ce code est d\u00e9j\u00e0 utilis\u00e9 sur un autre ordinateur.',autre_ordinateur:'Ce code est d\u00e9j\u00e0 li\u00e9 \u00e0 un autre ordinateur.',expire:'Cet acc\u00e8s a expir\u00e9.',serveur_injoignable:'Serveur injoignable, r\u00e9essaie dans un instant.',email_invalide:'Adresse e-mail invalide.',essai_deja_utilise:'Un essai a d\u00e9j\u00e0 \u00e9t\u00e9 utilis\u00e9 avec cet e-mail.',essai_deja_utilise_ordinateur:'Un essai a d\u00e9j\u00e0 \u00e9t\u00e9 utilis\u00e9 sur cet ordinateur.',essai_termine:'Ton essai de 15 jours est termin\u00e9. Abonne-toi pour continuer.',non_active:''};
   if(st && st.error && ERR[st.error]) msg.textContent=ERR[st.error];
+  // s82 : nouveau venu -> l'essai d'abord ; accès déjà utilisé -> le code (et les offres si l'accès est terminé)
+  var codeBox=ov.querySelector('#mlzCodeBox'), have=ov.querySelector('#mlzHave');
+  function showCode(){ codeBox.style.display='block'; have.style.display='none'; }
+  have.onclick=function(){ showCode(); inp.focus(); };
+  var neuf=!(st && st.error && st.error!=='non_active');
+  if(!neuf){ showCode(); ov.querySelector('#mlzTrialBox').style.display='none';
+    ov.querySelector('#mlzLead').textContent='Retrouve ton acc\u00e8s MatchLyz'; ov.querySelector('#mlzSub').style.display='none';
+    if(/termine|expire|inactif|annule/.test(st.error)) ov.querySelector('#mlzBuy').style.display='block'; }
+  // s82 : comptage anonyme (ni e-mail, ni identifiant d'ordinateur) : 1re ouverture, essai lanc\u00e9, essai refus\u00e9
+  function compte(e,x){ try{ var K='sb_publishable_tPQGnwz9tHPDsqpQfjtJgQ_TAizrla3'; fetch('https://jxdllldczacbojonscpm.supabase.co/rest/v1/rpc/mlz_track',{method:'POST',keepalive:true,headers:{'apikey':K,'Authorization':'Bearer '+K,'Content-Type':'application/json'},
+    body:JSON.stringify({p:{e:e,p:'/app',d:'ordinateur',l:(window.LANG||'fr'),x:(/Mac/i.test(navigator.platform||navigator.userAgent)?'mac':'windows')+(x?' '+x:'')}})}).catch(function(){}); }catch(err){} }
+  try{ if(neuf && !localStorage.getItem('mlz_ouv')){ localStorage.setItem('mlz_ouv','1'); compte('app_1re_ouverture'); } }catch(e){}
   async function go(){ var code=(inp.value||'').trim(); if(!code)return; btn.disabled=true; btn.textContent='Activation\u2026'; msg.textContent='';
     try{ var fd=new FormData(); fd.append('code',code);
       var r=await fetch('/license/activate',{method:'POST',body:fd}).then(x=>x.json());
@@ -16268,14 +16296,15 @@ function mlzUpsell(feat){
   async function trial(){ var email=(em.value||'').trim(); if(!email){ msg.textContent='Entre ton e-mail.'; return; } tbtn.disabled=true; tbtn.textContent='Activation\u2026'; msg.textContent='';
     try{ var fd=new FormData(); fd.append('email',email);
       var r=await fetch('/license/trial',{method:'POST',body:fd}).then(x=>x.json());
-      if(r.ok){ window.MLZ_TIER='pro'; ov.remove(); return; }
+      if(r.ok){ compte('app_essai_ok'); window.MLZ_TIER='pro'; ov.remove(); return; }
+      compte('app_essai_refuse', r.error||'?');
       msg.textContent=ERR[r.error]||'Impossible de d\u00e9marrer l\u2019essai.';
-    }catch(e){ msg.textContent='Erreur r\u00e9seau.'; }
+    }catch(e){ compte('app_essai_refuse','reseau'); msg.textContent='Erreur r\u00e9seau.'; }
     tbtn.disabled=false; tbtn.textContent='Essai gratuit 15 jours';
   }
   btn.onclick=go; inp.addEventListener('keydown',function(e){ if(e.key==='Enter')go(); });
   tbtn.onclick=trial; em.addEventListener('keydown',function(e){ if(e.key==='Enter')trial(); });
-  inp.focus();
+  (neuf?em:inp).focus();
 })();
 </script>
 
