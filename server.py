@@ -5430,10 +5430,10 @@ def _seg_cmd(ff, pc, d, w, h, fps, vc, wm, hw, vkey):
         # s64 : l'image du gel n'est traitée QU'UNE fois puis dupliquée (tpad) ; avant, elle était relue,
         # redimensionnée et recomposée pour chaque image (gels = 229 s cumulés sur le montage de 14 min).
         inputs += ["-framerate", str(fps), "-i", pc["file"]]
-        fc.append("[0:v]%s[b0]" % fit); cur = "b0"; nin = 1
+        fc.append("[0:v]%s%s[b0]" % (_SEG_COL, fit)); cur = "b0"; nin = 1
     else:
         inputs += ["-framerate", str(fps), "-start_number", str(int(pc["i0"])), "-i", str(d / "f%06d.jpg")]
-        fc.append("[0:v]%s,tpad=stop_mode=clone:stop_duration=3[b0]" % fit); cur = "b0"; nin = 1
+        fc.append("[0:v]%s%s,tpad=stop_mode=clone:stop_duration=3[b0]" % (_SEG_COL, fit)); cur = "b0"; nin = 1
     if wm:
         th = max(48, int(h * 0.080))
         inputs += ["-loop", "1", "-i", wm]
@@ -5451,6 +5451,10 @@ def _seg_cmd(ff, pc, d, w, h, fps, vc, wm, hw, vkey):
           ["-r", str(fps), "-frames:v", str(n), "-an", "-progress", str(d / ("prog_%05d.txt" % pc["k"])),
            "-movflags", "+faststart", out]
     return cmd, out, ""
+
+# s97 : images composées (JPEG = pleine échelle, matrice 601) converties comme la vidéo du match (bt709, échelle TV) :
+# tous les morceaux collés ont les mêmes réglages -> pas de saut de couleur d'un lecteur à l'autre.
+_SEG_COL = "scale=in_color_matrix=bt601:in_range=pc:out_color_matrix=bt709:out_range=tv,format=yuv420p,setparams=range=tv:colorspace=bt709:color_primaries=bt709:color_trc=bt709,"
 
 def _seg_piece_run(ff, pc, d, w, h, fps, vc, wm, vkey):
     P = _SEG_PROG.get(str(d))
