@@ -1029,7 +1029,7 @@ def _frame_times(src):
     _FT_CACHE[key] = times
     return times
 
-def run_tracking(job_id, video_path, model_name, conf, min_len, vid_stride, t0s, t1s, imgsz=640, poly=None, maxp=26, cals=None):
+def run_tracking(job_id, video_path, model_name, conf, min_len, vid_stride, t0s, t1s, imgsz=640, poly=None, maxp=26, cals=None, ball=False):
     job = JOBS[job_id]
     try:
         import cv2
@@ -1065,6 +1065,7 @@ def run_tracking(job_id, video_path, model_name, conf, min_len, vid_stride, t0s,
         span = max(1, end_f - start_f)
 
         device = pick_device()
+        if device == "cpu": ball = False   # s96 : sans carte graphique le ballon doublerait l'attente -> seulement avec le bouton « Trouver le ballon »
         job["msg"] = f"Chargement du modèle {model_name} sur {device.upper()}… (1er usage : téléchargement)"
         model = get_model(model_name)
 
@@ -1135,8 +1136,12 @@ def run_tracking(job_id, video_path, model_name, conf, min_len, vid_stride, t0s,
                                    "w": round(w / W, 4), "h": round(h / H, 4)})
                     if fb:
                         perframe.append({"t": round(t, 3), "b": fb})
-                job["progress"] = min(99, int((frame_no - start_f) / span * 100))
-                job["msg"] = f"Analyse… {job['progress']}%  —  {len(tracks)} joueurs suivis"
+                _part = (frame_no - start_f) / span
+                if ball:   # s86 : une seule barre pour joueurs + ballon (joueurs = 0 -> 65 %)
+                    _s86_bar(job, _part * _S86_J, "%d joueurs" % len(tracks))
+                else:
+                    job["progress"] = min(99, int(_part * 100))
+                    job["msg"] = f"Analyse… {job['progress']}%  —  {len(tracks)} joueurs suivis"
                 fi += 1
             job["_ndet"] = ndet
             job["_perframe"] = perframe
@@ -1179,6 +1184,13 @@ def run_tracking(job_id, video_path, model_name, conf, min_len, vid_stride, t0s,
                "range": [round(start_f/fps, 2), round(end_f/fps, 2)],
                "device": device, "model": model_name, "tracks": clean,
                "perframe": job.get("_perframe", [])}
+        if ball and not job.get("cancel"):   # s83 : ballon dans le même calcul que les joueurs
+            try:
+                job["_bar"] = (_S86_J, "%d joueurs + ballon" % len(clean))
+                b0 = start_f / fps if fps else 0.0; b1 = (end_f / fps) if (fps and end_f) else (total / fps if fps else 0)
+                out["ball"] = _ball_track_video(job, src, b0, b1, offset, cals, poly, "Ballon")
+            except Exception as _be:
+                print("Ballon s83 : échec", _be, traceback.format_exc(), flush=True); out["ball"] = []
         (job["dir"] / "tracks.json").write_text(json.dumps(out), encoding="utf-8")
 
         job["progress"] = 100
@@ -4528,8 +4540,51 @@ def _bk_dir():
     except Exception: pass
     return d
 
+# s94 : les images des sauvegardes, une seule copie chacune : _backups/images/<id en hexa>.<type>
+def _bk_im_nom(i): return str(i).encode("utf-8").hex()[:200]
+def _bk_im_dir():
+    d = _bk_dir() / "images"; d.mkdir(exist_ok=True); return d
+
+@app.get("/backup_images")
+def backup_images():
+    out = {}
+    for p in _bk_im_dir().iterdir():
+        try:
+            if not p.name.endswith(".tmp"): out[bytes.fromhex(p.name.split(".")[0]).decode("utf-8")] = p.stat().st_size
+        except Exception: pass
+    return {"ok": True, "images": out}
+
+@app.post("/backup_image")
+async def backup_image_save(id: str = Form(...), file: UploadFile = File(...)):
+    data = await file.read(); n = _bk_im_nom(id); d = _bk_im_dir()
+    ty = re.sub(r"[^a-z0-9+-]", "_", (file.content_type or "image/png").lower().split(";")[0].replace("/", "_", 1))
+    try:
+        t = d / (n + ".tmp"); t.write_bytes(data)
+        for o in d.glob(n + ".*"):
+            if o != t: o.unlink()
+        os.replace(str(t), str(d / (n + "." + ty)))
+    except Exception as e: return JSONResponse({"ok": False, "error": str(e)}, status_code=500)
+    return {"ok": True}
+
+@app.get("/backup_image")
+def backup_image_get(id: str):
+    for p in _bk_im_dir().glob(_bk_im_nom(id) + ".*"):
+        if not p.name.endswith(".tmp"): return FileResponse(str(p), media_type=p.name.split(".", 1)[1].replace("_", "/", 1))
+    return JSONResponse({"ok": False}, status_code=404)
+
+def _bk_images_menage(BK):
+    """Retire les images qu'aucune sauvegarde ne cite plus (et vieilles de 30 jours). Au moindre doute, on ne retire rien."""
+    try:
+        cite = set()
+        for p in BK.glob("workspace_*.json"):
+            with open(p, "rb") as f: neuf = f.read(6) == b'{"v":3'
+            if neuf: cite.update(_bk_im_nom(i) for i in json.loads(p.read_text(encoding="utf-8")).get("images", []))
+        for p in _bk_im_dir().iterdir():
+            if p.name.split(".")[0] not in cite and time.time() - p.stat().st_mtime > 30 * 86400: p.unlink()
+    except Exception: pass
+
 @app.post("/backup_save")
-async def backup_save(file: UploadFile = File(...)):
+async def backup_save(file: UploadFile = File(...), garder: int = 0):
     try:
         import time as _t
         BK = _bk_dir()
@@ -4537,9 +4592,12 @@ async def backup_save(file: UploadFile = File(...)):
         if not data or len(data) < 2:
             return JSONResponse({"ok": False, "error": "vide"}, status_code=400)
         # copie « vivante » toujours à jour
-        (BK / "workspace_latest.json").write_bytes(data)
+        lat = BK / "workspace_latest.json"
+        if garder and lat.exists():   # s94 : forte baisse du nombre de dossiers -> l'ancienne sauvegarde est mise de côté
+            os.replace(str(lat), str(BK / ("workspace_backup_" + _t.strftime("%Y-%m-%d_%H%M%S", _t.localtime(lat.stat().st_mtime)) + "_avant-baisse.json")))
+        tmp = BK / "workspace_latest.tmp"; tmp.write_bytes(data); os.replace(str(tmp), str(lat))   # jamais de fichier à moitié écrit
         # copie datée : au plus UNE PAR JOUR (la copie 'latest' ci-dessus, elle, reste toujours à jour).
-        snaps = sorted(BK.glob("workspace_backup_*.json"))
+        snaps = sorted(p for p in BK.glob("workspace_backup_*.json") if "avant-baisse" not in p.name)
         make = (not snaps) or ((_t.time() - snaps[-1].stat().st_mtime) > 86400)
         if make:
             ts = _t.strftime("%Y-%m-%d_%H%M%S")
@@ -4571,6 +4629,7 @@ async def backup_save(file: UploadFile = File(...)):
                 if old not in keep:
                     try: old.unlink()
                     except Exception: pass
+            _bk_images_menage(BK)
         return {"ok": True, "bytes": len(data), "dated": bool(make)}
     except Exception as e:
         return JSONResponse({"ok": False, "error": str(e)}, status_code=500)
@@ -7804,7 +7863,8 @@ async def upload(file: UploadFile = File(None),
                  t1: float = Form(0.0),
                  poly: str = Form(""),
                  maxp: int = Form(26),
-                 cals: str = Form("")):
+                 cals: str = Form(""),
+                 ball: int = Form(0)):
     # 1) Résoudre la vidéo : déjà en cache (vkey) ou bien envoyée maintenant.
     vpath = None
     if vkey and VKEYS.get(vkey) and os.path.exists(VKEYS[vkey]):
@@ -7842,8 +7902,779 @@ async def upload(file: UploadFile = File(None),
         finally: _suivi_exit()
     threading.Thread(target=_run_tracking_guarded,
                      args=(job_id, vpath, model, float(conf), int(min_len),
-                           max(1, int(stride)), float(t0), float(t1), int(imgsz), pg, int(maxp), cl),
+                           max(1, int(stride)), float(t0), float(t1), int(imgsz), pg, int(maxp), cl, bool(ball)),
                      daemon=True).start()
+    return {"job": job_id}
+
+# ===================== s83 : BALLON RAPIDE (suivi zoom local) =====================
+import math, time as _bttime
+import numpy as np
+import cv2
+# s84 : BALLON PRÉCIS (repasse arrière + contraste)
+class _BtCam:
+    """Mouvement de caméra image -> image (homographie, gère pano + zoom). Coordonnées pleine résolution."""
+    def __init__(self, W, H, sw=640):
+        self.s = sw / float(W); self.size = (sw, int(H * self.s))
+        self.orb = cv2.ORB_create(700, fastThreshold=12); self.bf = cv2.BFMatcher(cv2.NORM_HAMMING, crossCheck=True)
+        self.prev = None; self.Hcum = np.eye(3)   # cur -> repère de la 1re image
+        S = np.diag([self.s, self.s, 1.0]); self.S = S; self.Si = np.linalg.inv(S)
+    def update(self, im):
+        g = cv2.cvtColor(cv2.resize(im, self.size), cv2.COLOR_BGR2GRAY)
+        kp, de = self.orb.detectAndCompute(g, None); Hs = np.eye(3)
+        if self.prev is not None and de is not None and self.prev[1] is not None and len(kp) > 20:
+            ms = self.bf.match(self.prev[1], de)
+            if len(ms) > 20:
+                a = np.float32([self.prev[0][m.queryIdx].pt for m in ms]); b = np.float32([kp[m.trainIdx].pt for m in ms])
+                Hm, inl = cv2.findHomography(b, a, cv2.RANSAC, 3.0)   # cur -> prev
+                if Hm is not None and inl is not None and inl.sum() > 15: Hs = Hm
+        self.prev = (kp, de)
+        Hf = self.Si @ Hs @ self.S       # pleine résolution, cur -> prev
+        self.Hcum = self.Hcum @ Hf; self.Hstep = Hf
+        return Hf
+    def to_ref(self, x, y):
+        p = self.Hcum @ np.array([x, y, 1.0]); return p[0] / p[2], p[1] / p[2]
+    def from_ref(self, x, y):
+        p = np.linalg.inv(self.Hcum) @ np.array([x, y, 1.0]); return p[0] / p[2], p[1] / p[2]
+    def prev_to_cur(self, x, y):
+        p = np.linalg.inv(self.Hstep) @ np.array([x, y, 1.0]); return p[0] / p[2], p[1] / p[2]
+
+# Suivi rapide du ballon v7 : zoom local + caméra (homographie) + porteur + objets fixes + recherche globale.
+
+def _bt_in_poly(x, y, poly):
+    inside = False; n = len(poly); j = n - 1
+    for i in range(n):
+        xi, yi = poly[i]; xj, yj = poly[j]
+        if ((yi > y) != (yj > y)) and (x < (xj - xi) * (y - yi) / ((yj - yi) or 1e-9) + xi): inside = not inside
+        j = i
+    return inside
+def _bt_inflate(poly, m):
+    cx = sum(p[0] for p in poly) / len(poly); cy = sum(p[1] for p in poly) / len(poly)
+    return [[cx + (p[0] - cx) * m, cy + (p[1] - cy) * m] for p in poly]
+
+def _bt_bg_shift(g0, g1, x, y, W):
+    """Déplacement du décor autour de (x,y) entre g0 et g1 (flux optique sur un anneau de points)."""
+    r1, r2 = 0.018 * W, 0.045 * W; pts = []
+    for a in range(16):
+        ang = a * math.pi / 8
+        for r in (r1, r2):
+            px, py = x + r * math.cos(ang), y + r * math.sin(ang)
+            if 2 < px < g0.shape[1] - 3 and 2 < py < g0.shape[0] - 3: pts.append((px, py))
+    if len(pts) < 6: return None
+    p0 = np.float32(pts).reshape(-1, 1, 2)
+    p1, st, err = cv2.calcOpticalFlowPyrLK(g0, g1, p0, None, winSize=(21, 21), maxLevel=3)
+    ok = st.reshape(-1) == 1
+    if ok.sum() < 6: return None
+    d = (p1 - p0).reshape(-1, 2)[ok]
+    return np.median(d, axis=0)
+
+class _BallTracker:
+    def __init__(self, model, device='mps', W=1280, H=720, fps=30.0, stride=1, poly_fn=None, P=None):
+        self.m = model; self.dev = device; self.W = W; self.H = H; self.fps = fps; self.stride = stride
+        self.P = dict(crop_frac=0.20, crop_sz=320, full_sz=(1280 if W >= 1600 else 960), verify_s=1.0,
+                      body_pen=0.35, far_pen=0.25, static_s=0.6, static_tol=0.010, black_tol=0.03,
+                      lost_full=4, max_lost=12, conf_crop=0.08, conf_full=0.06)
+        if P: self.P.update(P)
+        self.poly_fn = poly_fn
+        self.C = int(max(self.P['crop_sz'], min(900, self.P['crop_frac'] * W)))
+        self.cm = _BtCam(W, H, 480)
+        self.pos = None; self.vel = np.zeros(2); self.lost = 99; self.carrier = None
+        self.out = []; self.n_crop = 0; self.n_full = 0; self.since_full = 99
+        self.black = []; self.hist = []; self.verify_every = max(8, int(round(self.P['verify_s'] * fps / stride)))
+        self._t = 0; self._dk = 1; self.pending = None; self.dbg = False; self.predict_fn = None; self.cm_model = None; self.g = None; self.gprev = None; self.rel = []
+    # ---------- détection ----------
+    def _pred(self, im, sz, conf, crop=False):
+        m = self.cm_model if (crop and getattr(self, 'cm_model', None) is not None) else self.m
+        coco = getattr(m, '_coco', False)
+        if getattr(self, 'predict_fn', None) is not None: r = self.predict_fn(m, im, sz, conf, False)
+        else: r = m.predict(im, imgsz=sz, conf=conf, device=self.dev, verbose=False, half=bool(self.P.get('half')), **(dict(classes=[0, 32]) if coco else {}))[0]
+        if r.boxes is None or not len(r.boxes): return [], []
+        xy = r.boxes.xywh.cpu().numpy(); cf = r.boxes.conf.cpu().numpy(); cl = r.boxes.cls.cpu().numpy().astype(int)
+        bc = 32 if coco else 0
+        balls = [(xy[i, 0], xy[i, 1], xy[i, 2], xy[i, 3], float(cf[i])) for i in range(len(cf)) if cl[i] == bc]
+        pls = [(xy[i, 0], xy[i, 1] + xy[i, 3] / 2, xy[i, 2], xy[i, 3], float(cf[i])) for i in range(len(cf)) if cl[i] != bc and cf[i] > 0.25]
+        return balls, pls
+    def _crop_detect(self, im, c):
+        C = self.C; x0 = int(min(max(0, c[0] - C / 2), self.W - C)); y0 = int(min(max(0, c[1] - C / 2), self.H - C))
+        x0 = max(0, x0); y0 = max(0, y0)
+        sub = im[y0:y0 + C, x0:x0 + C]; thr = self.P.get('casc_thr')
+        if thr and self.cm_model is not None:   # cascade : petit modèle d'abord, gros seulement s'il hésite
+            b, p = self._pred(sub, self.P['crop_sz'], self.P['conf_crop'], crop=True); self.n_small = getattr(self, 'n_small', 0) + 1
+            cx, cy = c[0] - x0, c[1] - y0
+            if not any(q[4] >= thr and math.hypot(q[0] - cx, q[1] - cy) < 0.05 * self.W for q in b):
+                b, p = self._pred(sub, self.P['crop_sz'], self.P['conf_crop'], crop=False); self.n_crop += 1
+        else:
+            b, p = self._pred(sub, self.P['crop_sz'], self.P['conf_crop'], crop=True); self.n_crop += 1
+        return [(x + x0, y + y0, w, h, cf) for x, y, w, h, cf in b], [(x + x0, y + y0, w, h, cf) for x, y, w, h, cf in p]
+    def _roi(self, im):
+        r = self._roi0(im)
+        pg = self.poly_fn(self._t) if self.poly_fn else None
+        if pg:   # terrain calibré : on ne cherche que sur le terrain (+ marge, + ciel au-dessus pour les ballons hauts)
+            xs = [p[0] * self.W for p in pg]; ys = [p[1] * self.H for p in pg]
+            mx = 0.06 * self.W; x0 = max(r[0], int(min(xs) - mx)); x1 = min(r[2], int(max(xs) + mx))
+            y0 = max(r[1], int(min(ys) - 0.12 * self.H)); y1 = min(r[3], int(max(ys) + 0.04 * self.H))
+            if x1 - x0 > 0.25 * self.W and y1 - y0 > 0.2 * self.H: return (x0, y0, x1, y1)
+        return r
+    def _roi0(self, im):
+        if getattr(self, 'roi', None) is None:
+            g = cv2.cvtColor(cv2.resize(im, (self.W // 8, self.H // 8)), cv2.COLOR_BGR2GRAY)
+            cols = np.where(g.max(axis=0) > 24)[0]; rows = np.where(g.max(axis=1) > 24)[0]
+            if len(cols) and len(rows):
+                self.roi = (int(cols[0] * 8), int(rows[0] * 8), int((cols[-1] + 1) * 8), int((rows[-1] + 1) * 8))
+            else: self.roi = (0, 0, self.W, self.H)
+        return self.roi
+    def _full_tiles(self, im):
+        """Recherche image entière avec le PETIT modèle : l'image est découpée en carrés (lot unique)."""
+        x0, y0, x1, y1 = self._roi(im); C = self.C; st = int(C * 0.8)
+        xs = list(range(x0, max(x0 + 1, x1 - C + 1), st)); ys = list(range(y0, max(y0 + 1, y1 - C + 1), st))
+        if xs[-1] + C < x1: xs.append(max(x0, x1 - C))
+        if ys[-1] + C < y1: ys.append(max(y0, y1 - C))
+        offs = [(x, y) for y in ys for x in xs]; tiles = [im[y:y + C, x:x + C] for x, y in offs]
+        m = self.cm_model
+        if getattr(self, 'predict_fn', None) is not None: rs = self.predict_fn(m, tiles, self.P['crop_sz'], self.P['conf_crop'], True)
+        else: rs = m.predict(tiles, imgsz=self.P['crop_sz'], conf=self.P['conf_crop'], device=self.dev, verbose=False)
+        balls = []; pls = []
+        for (ox, oy), r in zip(offs, rs):
+            if r.boxes is None or not len(r.boxes): continue
+            xy = r.boxes.xywh.cpu().numpy(); cf = r.boxes.conf.cpu().numpy(); cl = r.boxes.cls.cpu().numpy().astype(int)
+            for i in range(len(cf)):
+                if cl[i] == 0: balls.append((xy[i, 0] + ox, xy[i, 1] + oy, xy[i, 2], xy[i, 3], float(cf[i])))
+                elif cf[i] > 0.25: pls.append((xy[i, 0] + ox, xy[i, 1] + oy + xy[i, 3] / 2, xy[i, 2], xy[i, 3], float(cf[i])))
+        def dedup(L, r):
+            L = sorted(L, key=lambda q: -q[4]); out = []
+            for q in L:
+                if all(math.hypot(q[0] - o[0], q[1] - o[1]) > r for o in out): out.append(q)
+            return out
+        return dedup(balls, 0.01 * self.W), dedup(pls, 0.012 * self.W)
+    def _full_detect(self, im):
+        self.n_full += 1; self.since_full = 0
+        if self.P.get('full_small') and self.cm_model is not None: return self._full_tiles(im)
+        x0, y0, x1, y1 = self._roi(im)
+        b, p = self._pred(im[y0:y1, x0:x1], self.P['full_sz'], self.P['conf_full'])
+        return [(x + x0, y + y0, w, h, c) for x, y, w, h, c in b], [(x + x0, y + y0, w, h, c) for x, y, w, h, c in p]
+    # ---------- filtres ----------
+    def _round(self, b):
+        return not (b[3] < 0.72 * b[2] and b[2] < 15 * self.W / 1280.0)      # trait au sol
+    def _body(self, b, pls):
+        for p in pls:
+            w, h = p[2], p[3]
+            if abs(b[0] - p[0]) < 0.42 * w and (p[1] - h) - 0.05 * h < b[1] < p[1] - 0.30 * h: return True
+        return False
+    def _pnear(self, b, pls, r):
+        return any(math.hypot(p[0] - b[0], p[1] - b[1]) < r * self.W for p in pls)
+    def _black(self, b):
+        rx, ry = self.cm.to_ref(b[0], b[1]); tol = self.P['black_tol'] * self.W
+        return any(math.hypot(rx - q[0], ry - q[1]) < tol for q in self.black)
+    def _ok_pos(self, x, y, t):
+        pg = self.poly_fn(t) if self.poly_fn else None
+        if not pg: return True
+        return _bt_in_poly(x / self.W, y / self.H, _bt_inflate(pg, 1.12))
+    def _orange(self, b):
+        """Plot / pointillé orange-jaune du terrain synthétique (le ballon est clair, peu saturé)."""
+        im = getattr(self, '_im', None)
+        if im is None: return False
+        r = max(2, int(0.3 * b[2])); x, y = int(b[0]), int(b[1])
+        p = im[max(0, y - r):y + r + 1, max(0, x - r):x + r + 1]
+        if p.size == 0: return False
+        h = cv2.cvtColor(p, cv2.COLOR_BGR2HSV).reshape(-1, 3)
+        top = h[np.argsort(-h[:, 2].astype(int))[:max(1, len(h) // 3)]]
+        H = float(np.median(top[:, 0])); S = float(np.median(top[:, 1]))
+        return 6 <= H <= 27 and S >= 105
+    def _contrast(self, b):
+        """Le ballon est nettement plus clair que la pelouse autour (pointillés, chaussures, ombres : non)."""
+        im = getattr(self, '_im', None)
+        if im is None: return 255.0
+        r = max(2, int(0.0045 * self.W)); x, y = int(b[0]), int(b[1])
+        p = im[max(0, y - r):y + r + 1, max(0, x - r):x + r + 1]; R = 4 * r
+        q = im[max(0, y - R):y + R + 1, max(0, x - R):x + R + 1]
+        if p.size == 0 or q.size == 0: return 255.0
+        v = p.max(axis=2).reshape(-1); top = np.sort(v)[-max(1, len(v) // 4):]
+        gv = np.median(q.max(axis=2))
+        return float(np.median(top) - gv)
+    def _feet(self, b, pls):
+        return any(abs(b[0] - p[0]) < 0.6 * p[2] and p[1] - 0.25 * p[3] < b[1] < p[1] + 0.08 * p[3] for p in pls)
+    def _filt(self, balls, t, pls=None, track=False, near=None):
+        out = []
+        for b in balls:
+            if not (b[2] < 0.03 * self.W and self._round(b) and not self._black(b) and self._ok_pos(b[0], b[1], t)): continue
+            if self._orange(b):
+                b = (b[0], b[1], b[2], b[3], b[4] - self.P.get('orange_pen', 0.35))
+                if b[4] < 0.03: continue
+            tk = track or (near is not None and math.hypot(b[0] - near[0], b[1] - near[1]) < 0.05 * self.W)
+            lp = self.P.get('low_pen_trk', 0.2) if tk else self.P.get('low_pen', 0.6)
+            if lp:
+                ct = self._contrast(b); lo, hi = self.P.get('ct_lo', 15), self.P.get('ct_hi', 40)
+                if ct < hi:
+                    b = (b[0], b[1], b[2], b[3], b[4] - lp * min(1.0, (hi - ct) / (hi - lo)))
+                    if b[4] < 0.03: continue
+            if pls and b[4] < 0.5 and self._feet(b, pls):     # chaussure blanche ? (le vrai ballon y est plus sûr)
+                fp = self.P.get('feet_pen', 0.2) * (1.0 if b[4] < 0.35 else 0.5)
+                b = (b[0], b[1], b[2], b[3], b[4] - fp)
+                if b[4] < self.P.get('feet_min', 0.1): continue
+            out.append(b)
+        return out
+    # ---------- sortie ----------
+    def _add(self, x, y, w, h, c, k):
+        rx, ry = self.cm.to_ref(x, y)
+        self.out.append({"si": getattr(self, 'si', 0), "t": self._t, "x": float(x), "y": float(y), "w": float(w), "h": float(h), "c": float(c), "k": k,
+                         "rx": float(rx), "ry": float(ry), "Hi": np.linalg.inv(self.cm.Hcum)})
+        self.hist.append((rx, ry, k))
+    def _accept(self, b, pls, reset_vel=False):
+        newp = np.array(b[:2], dtype=float)
+        if self.pos is not None and self.lost == 0 and not reset_vel and self.gprev is not None:
+            d = _bt_bg_shift(self.gprev, self.g, self.pos[0], self.pos[1], self.W)
+            self.rel.append(None if d is None else (newp - self.pos - d))
+        else: self.rel.append(None)
+        if self.pos is not None and not reset_vel:
+            prevc = np.array(self.cm.prev_to_cur(*self.pos)) if self.lost == 0 else None
+            if prevc is not None:
+                v = (newp - prevc) / max(1, self._dk); self.vel = 0.5 * self.vel + 0.5 * v
+            else: self.vel = np.zeros(2)
+        else: self.vel = np.zeros(2)
+        vm = 0.022 * self.W * self.stride; nv = np.linalg.norm(self.vel)
+        if nv > vm: self.vel *= vm / nv
+        self.pos = newp; self.lost = 0
+        self._add(newp[0], newp[1], b[2], b[3], b[4], 'd')
+        self._remember_carrier(pls)
+        self._static_check(pls)
+    def _static_check(self, pls):
+        """Le « ballon » ne bouge pas par rapport à la pelouse autour de lui (~0,5 s), sans joueur proche = objet fixe."""
+        n = max(6, int(self.P['static_s'] * self.fps / self.stride)); r = self.rel[-n:]
+        if len(r) < n: return
+        v = [q for q in r if q is not None]
+        if len(v) < 0.6 * n: return
+        net = float(np.linalg.norm(np.sum(v, axis=0))); med = float(np.median([np.linalg.norm(q) for q in v]))
+        if net > 0.004 * self.W or med > 0.0025 * self.W: return
+        if any(math.hypot(p[0] - self.pos[0], p[1] - self.pos[1]) < self.P.get('still_near', 0.8) * p[3] for p in pls): return
+        rx, ry = self.cm.to_ref(*self.pos)
+        recent = [e for e in self.out[-n:] if e['k'] == 'd']
+        if len(recent) < 0.6 * n or max(math.hypot(e['rx'] - rx, e['ry'] - ry) for e in recent) > self.P.get('static_rad', 0.025) * self.W: return; self.black.append((rx, ry)); self.rel = []
+        if self.dbg: print('NOIRE', round(self._t, 2), round(self.pos[0] / self.W, 3), round(self.pos[1] / self.H, 3), flush=True)
+        k = 0; tol = 0.4 * self.P['black_tol'] * self.W
+        while self.out and (k < n and self.out[-1]['k'] == 'd' or math.hypot(self.out[-1]['rx'] - rx, self.out[-1]['ry'] - ry) < tol):
+            self.out.pop(); k += 1
+        self.lost = 99; self.since_full = 99; self.carrier = None; self.pos = None
+    def _remember_carrier(self, pls):
+        self.carrier = None
+        if not pls: return
+        p = min(pls, key=lambda q: math.hypot(q[0] - self.pos[0], (q[1] - self.pos[1]) * 1.5))
+        if math.hypot(p[0] - self.pos[0], p[1] - self.pos[1]) < max(1.6 * p[3], 0.03 * self.W): self.carrier = (p[0], p[1])
+    def _follow_carrier(self, pls):
+        if self.carrier is None or not pls: return None
+        cx, cy = self.cm.prev_to_cur(*self.carrier)
+        p = min(pls, key=lambda q: math.hypot(q[0] - cx, q[1] - cy))
+        if math.hypot(p[0] - cx, p[1] - cy) > 0.05 * self.W: return None
+        self.carrier = (p[0], p[1]); return p
+    def _check_pending(self, im, t):
+        """Candidats en attente (5 images) : on garde celui qui bouge par rapport à la pelouse ; immobile = objet fixe."""
+        pd = self.pending; pd['age'] += 1
+        if pd['age'] < 5: return False
+        self.pending = None; good = []
+        for c in pd['cands']:
+            d = _bt_bg_shift(pd['g'], self.g, c['x'], c['y'], self.W)
+            if d is None: x, y = self.cm.from_ref(c['rx'], c['ry'])
+            else: x, y = c['x'] + d[0], c['y'] + d[1]
+            balls, pls = self._crop_detect(im, (x, y)); balls = self._filt(balls, t, pls, near=(x, y))
+            near = [b for b in balls if math.hypot(b[0] - x, b[1] - y) < 0.06 * self.W]
+            if not near: continue
+            b = max(near, key=lambda q: q[4] - 2 * math.hypot(q[0] - x, q[1] - y) / self.W)
+            mv = math.hypot(b[0] - x, b[1] - y)
+            if mv < 0.004 * self.W and not self._pnear(b, pls, 0.04):
+                self.black.append((c['rx'], c['ry']))
+                if self.dbg: print('NOIRE-confirm', round(self._t, 2), round(x / self.W, 3), round(y / self.H, 3), flush=True)
+                continue
+            good.append((b[4] + 0.5 * c['c'] - (self.P['body_pen'] if self._body(b, pls) else 0), b, pls))
+        if not good: return False
+        s, b, pls = max(good, key=lambda q: q[0])
+        self.pos = None; self.lost = 0; self._accept(b, pls, reset_vel=True); return True
+    def _propose(self, bs):
+        if not isinstance(bs, list): bs = [bs]
+        cs = []
+        for b in bs[:3]:
+            rx, ry = self.cm.to_ref(b[0], b[1]); cs.append({'rx': rx, 'ry': ry, 'x': b[0], 'y': b[1], 'c': b[4]})
+        self.pending = {'cands': cs, 'age': 0, 'g': self.g}
+    def _boot_step(self, im, t):
+        """Départ : 3 recherches image entière espacées (~0,15 s) ; on garde le candidat présent sur plusieurs
+        images, qui bouge par rapport à la pelouse, près du jeu (pas une chaussure, un plot ou un pointillé)."""
+        bs = getattr(self, 'boot', None)
+        if bs is None: bs = self.boot = []; self.boot_k = 0
+        self.boot_k += 1
+        gapf = max(2, int(round(0.15 * self.fps / self.stride)))
+        if bs and self.boot_k - bs[-1]['k'] < gapf: return False
+        balls, pls = self._full_detect(im); balls = self._filt(balls, t, pls)
+        bs.append({'k': self.boot_k, 't': t, 'pls': pls, 'g': self.g,
+                   'c': [(b, self.cm.to_ref(b[0], b[1])) for b in balls]})
+        if len(bs) < 3: return False
+        last = bs[-1]; best = None; bsc = -9
+        for b, (rx, ry) in last['c']:
+            sup = 0; still = 0
+            for e in bs[:-1]:
+                dt = last['t'] - e['t']; lim = 0.012 * self.W + 0.9 * self.W * dt
+                near = [q for q in e['c'] if math.hypot(q[1][0] - rx, q[1][1] - ry) < lim]
+                if near:
+                    sup += 1
+                    if min(math.hypot(q[1][0] - rx, q[1][1] - ry) for q in near) < 0.003 * self.W: still += 1
+            pls_ = last['pls']
+            s = b[4] + 0.22 * sup
+            s += 0.04 * min(sum(1 for p in pls_ if math.hypot(p[0] - b[0], p[1] - b[1]) < 0.12 * self.W), 5)
+            s -= self.P['body_pen'] if self._body(b, pls_) else 0
+            s -= 0 if self._pnear(b, pls_, 0.08) else self.P['far_pen']
+            if still >= 2 and not self._pnear(b, pls_, 0.03): s -= 0.5          # immobile sur la pelouse = objet fixe
+            if s > bsc: bsc = s; best = b
+        self.boot = None
+        if best is None or bsc < 0.25:
+            self.boot = []; self.boot_k = 0; return False                       # rien de sûr : on recommence plus loin
+        self._accept(best, last['pls'], reset_vel=True); return True
+    # ---------- une image ----------
+    def skip_next(self):
+        """Ballon bien vu, net et lent : on peut sauter l'image suivante (elle sera interpolée)."""
+        if not self.P.get('adaptive') or self.lost != 0 or self.pos is None or self.pending is not None: return False
+        if self._dk > 1 or self.since_full >= self.verify_every - 2: return False
+        r = [p for p in self.out[-3:] if p['k'] == 'd']
+        if len(r) < 3 or min(p['c'] for p in r) < self.P.get('skip_conf', 0.55): return False
+        return float(np.linalg.norm(self.vel)) < self.P.get('skip_v', 0.006) * self.W
+    def step(self, im, t, dk=1):
+        self.si = getattr(self, 'si', -1) + 1
+        n0 = len(self.out)
+        self._step(im, t, dk)
+        if self.P.get('back', True):
+            if getattr(self, 'buf', None) is None:
+                import collections
+                fb = im.nbytes; self.buf = collections.deque(maxlen=max(4, min(int(self.P.get('back_s', 1.5) * self.fps / self.stride), int(self.P.get('back_mb', 450) * 1e6 / fb))))
+            self.buf.append((self.si, im, self.cm.Hcum.copy(), t, self._dk))
+            if len(self.out) > n0 and self.out[-1]['k'] == 'd' and self.out[-1]['si'] == self.si: self._backfill()
+    def _backfill(self):
+        """Le ballon vient d'être (re)trouvé : on remonte le temps image par image (zoom) pour combler le trou derrière."""
+        cur = self.out[-1]; prevd = -1
+        for e in reversed(self.out[:-1]):
+            if e['k'] == 'd': prevd = e['si']; break
+        if prevd == cur['si'] - 1: return
+        have = {e['si']: e for e in self.out if e['si'] > prevd and e['si'] < cur['si']}
+        frames = [f for f in self.buf if prevd < f[0] < cur['si']]
+        if not frames: return
+        saveH = self.cm.Hcum; save_t = self._t; save_im = self._im
+        r = np.array([cur['rx'], cur['ry']]); vr = np.zeros(2); miss = 0; new = []
+        for si, im, Hc, t, dk in reversed(frames):
+            Hi = np.linalg.inv(Hc); q = Hi @ np.array([r[0] + vr[0], r[1] + vr[1], 1.0]); pred = (q[0] / q[2], q[1] / q[2])
+            self.cm.Hcum = Hc; self._t = t; self._im = im
+            balls, pls = self._crop_detect(im, pred); balls = self._filt(balls, t, pls, track=True)
+            gate = 0.05 * self.W + 0.02 * self.W * miss; best = None; bs = -1e9
+            for b in balls:
+                d = math.hypot(b[0] - pred[0], b[1] - pred[1])
+                if d > gate: continue
+                sc = b[4] - 0.8 * d / gate - (self.P['body_pen'] if self._body(b, pls) else 0)
+                if sc > bs: bs = sc; best = b
+            if best is None or bs < self.P.get('back_min', 0.05):
+                miss += 1
+                if miss >= self.P.get('back_miss', 3): break
+                r = r + vr; vr *= 0.7; continue
+            p = Hc @ np.array([best[0], best[1], 1.0]); rn = np.array([p[0] / p[2], p[1] / p[2]])
+            vstep = (rn - r) / max(1, miss + 1)
+            vr = vstep if not new else 0.5 * vr + 0.5 * vstep
+            r = rn; miss = 0
+            new.append({"si": si, "t": t, "x": float(best[0]), "y": float(best[1]), "w": float(best[2]), "h": float(best[3]), "c": float(best[4]),
+                        "k": "d", "rx": float(rn[0]), "ry": float(rn[1]), "Hi": Hi, "bk": 1})
+        self.cm.Hcum = saveH; self._t = save_t; self._im = save_im
+        if not new: return
+        self.n_back = getattr(self, 'n_back', 0) + len(new)
+        repl = {e['si']: e for e in new}
+        keep = [e for e in self.out if e['si'] not in repl]
+        self.out = sorted(keep + new, key=lambda e: e['t'])
+    def _step(self, im, t, dk=1):
+        self._dk = dk; self._t = t; self._im = im; self.cm.update(im); self.since_full += 1
+        self.gprev = self.g; self.g = cv2.cvtColor(im, cv2.COLOR_BGR2GRAY)
+        if self.pending is not None and self._check_pending(im, t): return
+        if self.carrier is not None and self.lost == 0: pass
+        if self.pos is not None and self.lost < 99:
+            pred = np.array(self.cm.prev_to_cur(*self.pos)) + self.vel * self._dk
+        else: pred = None
+        # 1) contrôle global périodique (évite de rester accroché à un faux)
+        if pred is not None and self.lost == 0 and self.since_full >= self.verify_every:
+            balls, pls = self._full_detect(im); balls = self._filt(balls, t, pls, near=pred)
+            balls = [(b[0], b[1], b[2], b[3], b[4] - (self.P['body_pen'] if self._body(b, pls) else 0)) for b in balls]
+            if balls:
+                near = [b for b in balls if math.hypot(b[0] - pred[0], b[1] - pred[1]) < 0.04 * self.W]
+                top = max(balls, key=lambda b: b[4]); cur = max(near, key=lambda b: b[4]) if near else None
+                pick = None
+                if cur is not None and cur[4] >= top[4] - 0.25: pick = cur
+                elif (top[4] >= 0.45 and (cur is None or top[4] > cur[4] + 0.25) and (top[4] >= 0.7 or self._pnear(top, pls, 0.06))
+                      and not (self.carrier is not None and top[4] < 0.7)):
+                    pick = top
+                if pick is not None:
+                    if pick is cur: self._accept(pick, pls); return
+                    self._propose(pick)
+        # 2) suivi local (zoom)
+        if pred is not None and self.lost < self.P['max_lost']:
+            balls, pls = self._crop_detect(im, pred); balls = self._filt(balls, t, pls, track=self.lost <= 2)
+            gate = 0.06 * self.W + 0.02 * self.W * min(self.lost, 6)
+            best = None; bs = -1e9
+            for b in balls:
+                d = math.hypot(b[0] - pred[0], b[1] - pred[1])
+                if d > gate: continue
+                s = b[4] - 0.8 * d / gate - (self.P['body_pen'] if self._body(b, pls) else 0)
+                if s > bs: bs = s; best = b
+            if best is not None: self._accept(best, pls); return
+            self.lost += 1; self.rel.append(None)
+            car = self._follow_carrier(pls)
+            if car is not None and self.lost >= 2:
+                self.pos = np.array([car[0], car[1] - car[3] * 0.08]); self.vel = np.zeros(2)
+                self._add(self.pos[0], self.pos[1], 0, 0, 0, 'p')
+            else:
+                self.pos = pred; self.vel *= 0.6
+                self._add(pred[0], pred[1], 0, 0, 0, 'i')
+            if self.lost < self.P['lost_full'] or self.since_full < 4: return
+        # 3) recherche globale
+        if self.pos is not None and self.since_full < 3: return
+        if self.P.get('boot', True) and not self.out and self.pos is None and self.pending is None:
+            if self._boot_step(im, t): return
+            return
+        balls, pls = self._full_detect(im); balls = self._filt(balls, t, pls)
+        if not balls:
+            if self.pos is not None: self.lost += 1
+            return
+        ref = pred if pred is not None else None
+        def score(b):
+            s = b[4] + 0.04 * min(sum(1 for p in pls if math.hypot(p[0] - b[0], p[1] - b[1]) < 0.12 * self.W), 5)
+            s -= self.P['body_pen'] if self._body(b, pls) else 0
+            s -= 0 if self._pnear(b, pls, 0.08) else self.P['far_pen']
+            if ref is not None and self.lost < 99: s -= 0.4 * math.hypot(b[0] - ref[0], b[1] - ref[1]) / self.W
+            return s
+        ranked = sorted(balls, key=score, reverse=True); best = ranked[0]
+        if best[4] < 0.15 and self.pos is None: return
+        if self.pending is None and (self.pos is None or not self._pnear(best, pls, 0.06)):
+            top = [b for b in ranked if score(b) >= score(best) - 0.35 and b[4] >= 0.15][:3]
+            self._propose(top); return
+        self.carrier = None; self.lost = 0 if self.pos is None else self.lost
+        self.pos = None; self._accept(best, pls, reset_vel=True)
+
+def _bt_finalize(out, W, H, fps, stride=1):
+    best = {}
+    for p in out:   # une seule position par image (détection prioritaire)
+        k = round(p["t"] * fps); q = best.get(k)
+        if q is None or (q["k"] != "d" and p["k"] == "d") or (q["k"] == p["k"] == "d" and p.get("bk") and not q.get("bk") and False): best[k] = p
+    pts = [best[k] for k in sorted(best)]; res = []; run = []; last = None
+    for p in pts:
+        if p["k"] == "i": run.append(dict(p)); continue
+        if run and last is not None and run[-1]["t"] - run[0]["t"] <= 1.6:
+            for q in run:
+                u = (q["t"] - last["t"]) / max(1e-6, p["t"] - last["t"])
+                rx = last["rx"] + (p["rx"] - last["rx"]) * u; ry = last["ry"] + (p["ry"] - last["ry"]) * u
+                v = q["Hi"] @ np.array([rx, ry, 1.0]); q["x"] = v[0] / v[2]; q["y"] = v[1] / v[2]
+            res += run
+        run = []; res.append(p); last = p
+    if res:   # images sautées (pas 2 ou saut adaptatif) : interpolation
+        full = [res[0]]
+        for a, b in zip(res, res[1:]):
+            gap = b["t"] - a["t"]
+            if 1.5 / fps < gap <= 3.1 * stride / fps:
+                n = int(round(gap * fps))
+                for s_ in range(1, n):
+                    u = s_ / n; q = dict(b); q["t"] = a["t"] + gap * u
+                    q["x"] = a["x"] + (b["x"] - a["x"]) * u; q["y"] = a["y"] + (b["y"] - a["y"]) * u
+                    q["k"] = b["k"] if b["k"] == a["k"] else "i"; full.append(q)
+            full.append(b)
+        res = full
+    o = []
+    for p in res:
+        o.append({"t": round(float(p["t"]), 3), "x": round(float(p["x"]) / W, 4), "y": round(float(p["y"]) / H, 4),
+                  "w": round(float(max(p["w"], 0.008 * W)) / W, 4), "h": round(float(max(p["h"], 0.008 * W)) / H, 4),
+                  "c": round(float(p["c"]), 2), "k": p["k"]})
+    return o
+
+
+# s85 : RATTRAPAGE BALLON (ballon haut dans le ciel / les arbres, marquages au sol qui trompent) — seulement si le suivi normal n'a presque rien vu.
+def _bt_cands(im, g0, H0, g2, H2, model, pred, W, H, conf=.12, top=4):
+    """petites zones qui bougent par rapport au décor (caméra compensée), puis l'IA regarde seulement ces zones (300 px)"""
+    sc = .5; S = np.diag([sc, sc, 1.]); Si = np.linalg.inv(S); g1 = cv2.cvtColor(cv2.resize(im, None, fx=sc, fy=sc, interpolation=cv2.INTER_AREA), cv2.COLOR_BGR2GRAY); D = None
+    for g, M in ((g0, H0), (g2, H2)):
+        if g is None: continue
+        w = cv2.warpPerspective(g, S @ M @ Si, (g1.shape[1], g1.shape[0]), borderMode=cv2.BORDER_CONSTANT, borderValue=0); ok = cv2.warpPerspective(np.full_like(g, 255), S @ M @ Si, (g1.shape[1], g1.shape[0]))
+        d = cv2.subtract(cv2.erode(cv2.absdiff(g1, w), None, iterations=0), cv2.absdiff(cv2.dilate(g1, np.ones((3, 3))), cv2.erode(g1, np.ones((3, 3)))) // 4); d[ok < 255] = 0; D = d if D is None else cv2.min(D, d)
+    if D is None: return []
+    n, lb, st, ce = cv2.connectedComponentsWithStats((D > 14).astype(np.uint8)); lim = .016 * W * sc; B = []
+    for i in range(1, n):
+        x, y, w, h, ar = st[i]
+        if ar < 3 or max(w, h) > lim or max(w, h) > 3.2 * min(w, h): continue
+        B.append((float(D[y:y + h, x:x + w].max()) * min(1, ar / 8), ce[i][0] / sc, ce[i][1] / sc))
+    B.sort(reverse=True); B = B[:40]; C = 300; off = []
+    while B and len(off) < top:
+        best = max(B, key=lambda q: q[0] + .3 * sum(o[0] for o in B if abs(o[1] - q[1]) < 130 and abs(o[2] - q[2]) < 130)); x0 = int(min(max(0, best[1] - C / 2), W - C)); y0 = int(min(max(0, best[2] - C / 2), H - C)); off.append((x0, y0)); B = [q for q in B if not (x0 + 15 < q[1] < x0 + C - 15 and y0 + 15 < q[2] < y0 + C - 15)]
+        B = [q for q in B if q is not best]
+    L = []
+    for (x0, y0), r in zip(off, pred(model, [im[y:y + C, x:x + C] for x, y in off], 320, conf) if off else []):
+        for b in r.boxes:
+            if int(b.cls) == 0: x, y, w, h = [float(v) for v in b.xywh[0]]; L.append((x + x0, y + y0, w, h, float(b.conf)))
+    L.sort(key=lambda q: -q[4]); out = []
+    for q in L:
+        if all(math.hypot(q[0] - o[0], q[1] - o[1]) > .006 * W for o in out): out.append(q)
+    return out[:10]
+def _bt_rescue(path, model, pred, t0=0., t1=1e9, hz=10., dbg=False):
+    cap = cv2.VideoCapture(str(path)); fps = cap.get(5) or 25.; W, H = int(cap.get(3)), int(cap.get(4)); st = max(1, int(round(fps / hz))); cam = _BtCam(W, H, 640); F = []; k = 0; Q = []; J = []
+    def one(c, p, n):
+        I = np.linalg.inv(c[3]); R = lambda x, y: (lambda v: (v[0] / v[2], v[1] / v[2]))(c[3] @ np.array([x, y, 1.]))
+        L = _bt_cands(c[1], p[2] if p else None, I @ p[3] if p else None, n[2] if n else None, I @ n[3] if n else None, model, pred, W, H); F.append((c[0], [(*q, *R(q[0], q[1])) for q in L]))
+    if t0 > .02: cap.set(cv2.CAP_PROP_POS_MSEC, t0 * 1000)
+    while True:
+        ok, im = cap.read()
+        if not ok: break
+        t = t0 + k / fps; k += 1
+        if t > t1: break
+        if (k - 1) % st: continue
+        cam.update(im); J.append((t, cv2.imencode('.jpg', im, [1, 92])[1], cam.Hcum.copy())); Q.append((t, im, cv2.cvtColor(cv2.resize(im, None, fx=.5, fy=.5, interpolation=cv2.INTER_AREA), cv2.COLOR_BGR2GRAY), cam.Hcum.copy()))
+        if len(Q) > 1: one(Q[-2], Q[-3] if len(Q) > 2 else None, Q[-1])
+        Q = Q[-2:]
+    if len(Q) > 1: one(Q[-1], Q[-2], None)
+    cap.release(); N = []
+    for i, (t, L) in enumerate(F):
+        for q in L:
+            same = sum(1 for j, (u, M) in enumerate(F) if abs(j - i) > 1 and abs(u - t) < 2.5 and any(math.hypot(q[5] - o[5], q[6] - o[6]) < .007 * W for o in M)); tot = sum(1 for j, (u, M) in enumerate(F) if abs(j - i) > 1 and abs(u - t) < 2.5)
+            N.append(dict(i=i, t=t, q=q, fix=same / max(1, tot)))
+    N.sort(key=lambda n: n['i'])
+    for a, n in enumerate(N):
+        s0 = n['q'][4] - .15 - 1.2 * max(0, n['fix'] - .12); n['s'] = s0; n['p'] = None; n['v'] = None
+        for m in N[:a]:
+            dt = n['t'] - m['t']
+            if not 0 < dt <= .75: continue
+            v = ((n['q'][5] - m['q'][5]) / dt / W, (n['q'][6] - m['q'][6]) / dt / W); sp = math.hypot(*v)
+            if sp > 1.1: continue
+            c = .10 * (dt * hz - 1) + .12 * sp
+            if m['v'] is not None: c += .35 * min(1.5, math.hypot(v[0] - m['v'][0], v[1] - m['v'][1]))
+            if m['s'] + s0 - c > n['s']: n['s'] = m['s'] + s0 - c; n['p'] = m; n['v'] = v
+    if not N: return []
+    b = max(N, key=lambda n: n['s']); tr = []
+    while b: tr.append(b); b = b['p']
+    tr = tr[::-1]
+    if dbg: print('score', round(max(n['s'] for n in N), 2), [(round(n['t'], 1), int(n['q'][0]), int(n['q'][1]), round(n['q'][4], 2), round(n['fix'], 2)) for n in tr])
+    if len(tr) < 4 or tr[-1]['s'] < .8: return []
+    pt = {}                                               # image -> (x, y, w, h, conf, xref, yref)
+    for n in tr: pt[n['i']] = n['q']
+    TT = [f[0] for f in F]; C = 300
+    def look(i, px, py, tol):
+        im = cv2.imdecode(J[i][1], 1); x0 = int(min(max(0, px - C / 2), W - C)); y0 = int(min(max(0, py - C / 2), H - C)); R = J[i][2]; best = None
+        for b in pred(model, [im[y0:y0 + C, x0:x0 + C]], 320, .08)[0].boxes:
+            if int(b.cls): continue
+            x, y, w, h = [float(v) for v in b.xywh[0]]; x += x0; y += y0; d = math.hypot(x - px, y - py); v = R @ np.array([x, y, 1.]); r = (v[0] / v[2], v[1] / v[2])
+            fx = sum(1 for j, q in pt.items() if abs(j - i) > 1 and math.hypot(q[5] - r[0], q[6] - r[1]) < .003 * W)
+            sc = float(b.conf) - .5 * d / tol
+            if d < tol and sc > 0 and (best is None or sc > best[0]): best = (sc, (x, y, w, h, float(b.conf), *r))
+        return best and best[1]
+    def ext(step):
+        ks = sorted(pt); i = ks[-1] if step > 0 else ks[0]; miss = 0; j = i + step
+        while 0 <= j < len(F) and miss < 6:
+            ks = sorted(pt, reverse=step > 0); a0 = ks[0]; a1 = next((q for q in ks[1:] if abs(TT[q] - TT[a0]) >= .15), ks[min(1, len(ks) - 1)]); dt = TT[a0] - TT[a1]; g = TT[j] - TT[a0]
+            v = [(pt[a0][5 + c] - pt[a1][5 + c]) / dt if dt else 0 for c in (0, 1)]; f = 1 / (1 + .8 * miss)
+            z = np.linalg.inv(J[j][2]) @ np.array([pt[a0][5] + v[0] * g * f, pt[a0][6] + v[1] * g * f, 1.]); px, py = z[0] / z[2], z[1] / z[2]
+            q = look(j, px, py, (.028 + .012 * miss) * W) if -20 < px < W + 20 and -20 < py < H + 20 else None
+            if q: pt[j] = q; miss = 0
+            else: miss += 1
+            j += step
+    def fill():
+        ks = sorted(pt)
+        for a0, a1 in zip(ks, ks[1:]):
+            for j in range(a0 + 1, a1):
+                u = (TT[j] - TT[a0]) / (TT[a1] - TT[a0]); z = np.linalg.inv(J[j][2]) @ np.array([pt[a0][5] * (1 - u) + pt[a1][5] * u, pt[a0][6] * (1 - u) + pt[a1][6] * u, 1.]); q = look(j, z[0] / z[2], z[1] / z[2], .03 * W)
+                if q: pt[j] = q
+    fill(); ext(1); ext(-1)
+    if dbg: print('prolongé', len(tr), '->', len(pt), '/', len(F), [(round(TT[i], 1), int(pt[i][0]), int(pt[i][1]), round(pt[i][4], 2)) for i in sorted(pt)])
+    return [dict(t=TT[i], x=pt[i][0] / W, y=pt[i][1] / H, w=pt[i][2] / W, h=pt[i][3] / H, c=pt[i][4]) for i in sorted(pt)]
+
+def _bt_dense(R, fps):
+    """points du rattrapage (10/s) -> un point par image ; trous <= 0,8 s estimés"""
+    if not R: return []
+    f = lambda q, t, k: {"t": round(float(t), 3), "x": round(q["x"], 4), "y": round(q["y"], 4), "w": round(max(q["w"], .008), 4), "h": round(max(q["h"], .008), 4), "c": round(q["c"], 2), "k": k}
+    o = [f(R[0], R[0]["t"], "d")]
+    for a, b in zip(R, R[1:]):
+        g = b["t"] - a["t"]; n = int(round(g * fps))
+        if 1 < n and g <= .8:
+            for z in range(1, n):
+                u = z / n; q = dict(b); q["x"] = a["x"] + (b["x"] - a["x"]) * u; q["y"] = a["y"] + (b["y"] - a["y"]) * u; o.append(f(q, a["t"] + g * u, "d" if g < .15 else "i"))
+        o.append(f(b, b["t"], "d"))
+    return o
+
+def _bt_suspect(raw, W):
+    """instants où le « ballon » suivi est douteux : collé au décor (caméra compensée) ou détections faibles"""
+    d = sorted([p for p in raw if p["k"] == "d" and "rx" in p], key=lambda p: p["t"]); out = []
+    for p in d:
+        n = [q for q in d if abs(q["t"] - p["t"]) <= .5]; m = np.mean([q["c"] for q in n])
+        if m < .42 or (len(n) >= 4 and n[-1]["t"] - n[0]["t"] >= .45 and (max(np.ptp([q["rx"] for q in n]), np.ptp([q["ry"] for q in n])) < .009 * W)): out.append(p["t"])
+    return np.array(out)
+
+def _bt_merge(pts, fx, R, fps):
+    """le suivi normal garde la main partout où il est sûr ; le rattrapage comble les trous, les moments douteux, et gagne en cas de désaccord s'il est plus sûr"""
+    D = _bt_dense(R, fps); dt = np.array([p["t"] for p in D]); dc = np.array([p["c"] for p in D]); nd = [p for p in pts if p["k"] == "d"]; at = np.array([p["t"] for p in nd]); ac = np.array([p["c"] for p in nd])
+    def lost(p):
+        if len(fx) and np.abs(fx - p["t"]).min() < .12: return True
+        j = int(np.abs(dt - p["t"]).argmin()); q = D[j]
+        if abs(q["t"] - p["t"]) > .05 or math.hypot(q["x"] - p["x"], q["y"] - p["y"]) < .03: return False
+        return dc[np.abs(dt - p["t"]) <= .5].mean() > ac[np.abs(at - p["t"]) <= .5].mean() + .03
+    good = [p for p in nd if not lost(p)]; gt = np.array([p["t"] for p in good]); gi = set(id(p) for p in good)
+    N = [p for p in D if not len(gt) or np.abs(gt - p["t"]).min() > .12]; nt = np.array([p["t"] for p in N])
+    if not len(nt): return pts, 0
+    keep = [p for p in pts if id(p) in gi or (np.abs(nt - p["t"]).min() > .12 and not (p["k"] == "d" and np.abs(nt - p["t"]).min() < .7))]
+    return sorted(keep + N, key=lambda p: p["t"]), len(N)
+
+def _bt_repair(pts, raw, src, big, pfn, t0, t1, W, fps, job, label):
+    fx = _bt_suspect(raw, W); span = max(.1, t1 - t0)
+    d = [p for p in raw if p["k"] == "d"]; at = np.array([p["t"] for p in d]); ac = np.array([p["c"] for p in d]); n = len(set(round(p["t"], 2) for p in raw))
+    sure = sum(1 for x in at if ac[np.abs(at - x) <= .5].mean() >= .42) / max(1, n, int(span * fps / max(1, int(round(fps / 15.)))) )   # part d'images où le ballon est sûr (vidéos réussies : 0,46 à 0,79 ; ratées : < 0,21)
+    if sure >= .35: return pts
+    tw = _bttime.time(); nb = [0]; est = max(1., span * 10. * 1.6)   # s86 : la recherche approfondie avance aussi dans la barre
+    def _p(m, T, sz, cf):
+        nb[0] += 1; _s86_ball(job, .85 + .14 * min(1., nb[0] / est), label)
+        return pfn(m, T, sz, cf, True)
+    R = _bt_rescue(src, big, _p, t0, t1)
+    if '_BT_LOG' in globals(): globals()['_BT_LOG'](R)
+    if len(R) < 6 or np.mean([r["c"] for r in R]) < .33: print("BALLON s85 : rattrapage sans résultat (%.1f s)" % (_bttime.time() - tw), flush=True); return pts
+    o, n = _bt_merge(pts, fx, R, fps)
+    print("BALLON s85 : %d images rattrapées (%d suspectes) en %.1f s" % (n, len(fx), _bttime.time() - tw), flush=True)
+    return o
+
+
+_BALL_MODELS = {}
+def _ball_models():
+    """Détecteur foot (classe 0 = ballon) en PyTorch, chargé une fois (zooms 320 + image entière)."""
+    from ultralytics import YOLO
+    if "big" not in _BALL_MODELS:
+        m = YOLO(str(BASE / "football-player-detection.pt")); m._coco = False; _BALL_MODELS["big"] = m
+    return _BALL_MODELS["big"], None
+
+def _bt_orange_field(src, t0, t1):
+    """le terrain porte-t-il des lignes orange (foot américain…) ? part de pixels orange dans la pelouse > 0,4 %"""
+    c = cv2.VideoCapture(str(src)); best = 0.
+    for u in (.1, .5, .9):
+        c.set(cv2.CAP_PROP_POS_MSEC, (t0 + (t1 - t0) * u) * 1000.); ok, im = c.read()
+        if not ok: continue
+        im = cv2.resize(im, (1280, 720)); h = cv2.cvtColor(im, cv2.COLOR_BGR2HSV); g = ((h[..., 0] > 33) & (h[..., 0] < 90) & (h[..., 1] > 40)).astype(np.uint8)
+        p = cv2.erode(cv2.morphologyEx(g, cv2.MORPH_CLOSE, np.ones((25, 25), np.uint8)), np.ones((9, 9), np.uint8))
+        if p.sum() < 50000: continue
+        l = cv2.cvtColor(im, cv2.COLOR_BGR2LAB).astype(int); m = np.median(l[p > 0], 0)
+        best = max(best, float(((p > 0) & (l[..., 1] > m[1] + 8) & (l[..., 2] > m[2] + 4) & (h[..., 0] < 30) & (h[..., 1] > 70)).sum()) / float(p.sum()))
+    c.release(); return best > .004
+
+def _bt_not_orange(r):
+    """retire d'un résultat les « ballons » de la couleur des tirets orange (indice de couleur : ballon <= 0,1 ; tiret 0,15 à 0,4)"""
+    if r.boxes is None or not len(r.boxes): return r
+    im = r.orig_img; keep = []
+    for (x, y, w, h), c in zip(r.boxes.xywh.cpu().numpy(), r.boxes.cls.cpu().numpy()):
+        k = True
+        if c == 0:
+            a = im[int(max(0, y - h * .45)):int(y + h * .45) + 1, int(max(0, x - w * .45)):int(x + w * .45) + 1]; g = im[int(max(0, y - 30)):int(y + 30):3, int(max(0, x - 60)):int(x + 60):3]
+            if a.size >= 12 and g.size >= 60:
+                l = cv2.cvtColor(np.ascontiguousarray(a), cv2.COLOR_BGR2LAB).reshape(-1, 3).astype(float); q = l[l[:, 0] >= np.percentile(l[:, 0], 65)].mean(0); m = np.median(cv2.cvtColor(np.ascontiguousarray(g), cv2.COLOR_BGR2LAB).reshape(-1, 3).astype(float), 0)
+                k = ((q[1] - m[1]) + .5 * (q[2] - m[2])) / max(4., q[0] - m[0]) < .085
+        keep.append(bool(k))
+    return r if all(keep) else r[np.where(keep)[0].tolist()]
+
+_S86_J = .65   # part de la barre pour les joueurs quand le ballon est calculé dans la même analyse
+def _s86_bar(job, part, txt):
+    """avance la barre commune (0 -> 1), sans jamais reculer"""
+    p = max(int(job.get("progress") or 0), min(99, int(part * 100))); job["progress"] = p
+    job["msg"] = "Analyse… %d%%  —  %s" % (p, txt)
+
+def _s86_ball(job, part, label):
+    part = min(1., max(0., part)); b = job.get("_bar")
+    if b: _s86_bar(job, b[0] + (1 - b[0]) * part, b[1])          # ballon dans la même analyse que les joueurs
+    else:
+        p = max(int(job.get("progress") or 0), min(99, int(part * 100))); job["progress"] = p; job["msg"] = "%s… %d%%" % (label, p)   # ballon seul
+
+def _ball_track_video(job, src, t_from, t_to, offset=0.0, cals=None, poly=None, label="Ballon"):
+    """Suit le ballon dans src entre t_from et t_to (secondes DU FICHIER src). Points datés offset + t.
+    Renvoie [{t,x,y,w,h,c,k}] (x,y centre normalisé ; k = d détecté / p porteur / i estimé)."""
+    big, small = _ball_models()
+    dev = pick_device()
+    cap = cv2.VideoCapture(str(src))
+    fps = cap.get(cv2.CAP_PROP_FPS) or 25.0
+    W = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH) or 0); H = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT) or 0)
+    if not W or not H: cap.release(); return []
+    stride = max(1, int(round(fps / 15.0)))   # s84 : ~15 images/s analysées, le reste reconstitué
+    P = {}
+    if dev == "cpu": P.update(full_sz=960, verify_s=2.0)
+    if dev == "mps": P.update(half=True)
+    P.update(back_mb=300)
+    pf = (lambda t: _poly_at(cals, offset + t)) if cals else ((lambda t: poly) if poly else None)
+    tr = _BallTracker(big, dev, W, H, fps, stride, pf, P)
+    tr.cm_model = small
+    try: orange = _bt_orange_field(src, t_from, t_to)
+    except Exception: orange = False
+    def _pfn(m, im, sz, conf, many=False):
+        with _INFER_LOCK:
+            kw = {} if getattr(m, "_nodev", False) else {"device": dev}
+            if dev == "mps": kw["half"] = True
+            r = m.predict(im, imgsz=sz, conf=conf, verbose=False, **kw)
+            _gpu_sync()
+        if orange: r = [_bt_not_orange(q) for q in r]
+        return r if many else r[0]
+    tr.predict_fn = _pfn
+    if t_from > 0.02: cap.set(cv2.CAP_PROP_POS_MSEC, t_from * 1000.0)
+    k = 0; span = max(0.1, t_to - t_from); t0w = _bttime.time()
+    _CAL_KEEP[0] += 1
+    try:
+        while True:
+            if job.get("cancel"): break
+            ok, im = cap.read()
+            if not ok: break
+            pm = cap.get(cv2.CAP_PROP_POS_MSEC)
+            t = (pm / 1000.0) if (pm and pm > 1e-6) else (t_from + k / fps)
+            k += 1
+            if t < t_from - 0.02: continue
+            if t > t_to + 1e-3: break
+            if (k - 1) % stride: continue
+            tr.step(im, t)
+            _s86_ball(job, .85 * (t - t_from) / span, label)
+    finally:
+        _CAL_KEEP[0] = max(0, _CAL_KEEP[0] - 1); cap.release()
+        try:
+            import torch
+            if hasattr(torch, "mps") and torch.backends.mps.is_available(): torch.mps.empty_cache()
+        except Exception: pass
+    pts = _bt_finalize(tr.out, W, H, fps, stride)
+    if not job.get("cancel") and dev != "cpu":                 # s85 : rien vu, ou « ballon » collé au décor -> rattrapage
+        try: pts = _bt_repair(pts, tr.out, src, big, _pfn, t_from, t_to, W, fps, job, label)
+        except Exception as _re: print("BALLON s85 : échec", _re, flush=True)
+    for p in pts: p["t"] = round(p["t"] + offset, 3)
+    print("BALLON s83 : %.1f s de vidéo en %.1f s (%d zooms, %d images entières, %s)" % (
+        span, _bttime.time() - t0w, tr.n_crop, tr.n_full, dev), flush=True)
+    return pts
+
+def run_ball(job_id, video_path, t0s, t1s, cals, poly):
+    job = JOBS[job_id]
+    try:
+        cap = cv2.VideoCapture(str(video_path))
+        fps = cap.get(cv2.CAP_PROP_FPS) or 25.0
+        W = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH) or 0); H = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT) or 0)
+        total = int(cap.get(cv2.CAP_PROP_FRAME_COUNT) or 0); cap.release()
+        dur = total / fps if fps else 0
+        t1e = t1s if (t1s and t1s > t0s) else dur
+        job.update(fps=fps, w=W, h=H, frames=total, dur=dur, state="running", msg="Ballon : chargement du modèle…")
+        pts = _ball_track_video(job, video_path, max(0.0, t0s), t1e, 0.0, cals, poly, "Recherche du ballon")
+        seen = sum(1 for p in pts if p.get("k") == "d")
+        out = {"fps": fps, "width": W, "height": H, "found": seen,
+               "tracks": [{"id": 0, "ball": True, "n": len(pts), "color": "#ffffff", "points": pts}]}
+        (job["dir"] / "tracks.json").write_text(json.dumps(out), encoding="utf-8")
+        job["progress"] = 100; job["state"] = "done"
+        job["msg"] = "Ballon suivi ✅" if pts else "Ballon introuvable sur cette action"
+    except Exception as e:
+        job["state"] = "error"; job["msg"] = "Erreur : " + str(e); job["trace"] = traceback.format_exc(); print(job["trace"])
+
+@app.post("/ball")
+async def ball_track(vkey: str = Form(...), t0: float = Form(0.0), t1: float = Form(0.0),
+                     poly: str = Form(""), cals: str = Form("")):
+    vp = VKEYS.get(vkey)
+    if not vp or not os.path.exists(vp):
+        return JSONResponse({"error": "video_absente", "need_file": True}, status_code=409)
+    import asyncio as _aio
+    vp = await _aio.to_thread(_ensure_seekable, vp); VKEYS[vkey] = vp
+    pg = _parse_poly(poly); cl = _parse_cals(cals)
+    job_id = uuid.uuid4().hex[:10]; d = WORK / job_id; d.mkdir(parents=True, exist_ok=True)
+    JOBS[job_id] = {"state": "queued", "progress": 0, "msg": "En file…", "dir": d, "video": vp,
+                    "name": vkey, "fps": 0, "w": 0, "h": 0, "frames": 0, "dur": 0, "cancel": False}
+    def _guarded(*_a):
+        if not _suivi_enter(cancelled=lambda: JOBS.get(_a[0], {}).get("cancel")):
+            try: JOBS[_a[0]].update(state="cancelled", msg="Arrêté.")
+            except Exception: pass
+            return
+        try: run_ball(*_a)
+        finally: _suivi_exit()
+    threading.Thread(target=_guarded, args=(job_id, vp, float(t0), float(t1), cl, pg), daemon=True).start()
     return {"job": job_id}
 
 @app.get("/status/{job_id}")

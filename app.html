@@ -4530,20 +4530,31 @@ async function exportAllData(){ const stores=['projects','montages','players','f
   for(const s of stores){ try{ out.stores[s]=await dbAll(s); }catch(e){ out.stores[s]=[]; } }
   try{ const all=await dbAll('blobs'); for(const b of all){ try{ const bl=b&&b.blob; if(!bl)continue; if(bl.type&&bl.type.indexOf('video')>=0)continue; if(bl.size>8*1024*1024)continue; const du=await _blobToDataURL(bl); if(du)out.blobs.push({id:b.id,du}); }catch(e){} } }catch(e){}
   return out; }
+// s94 : la sauvegarde automatique ne contient plus les images (elles pesaient des centaines de Mo réécrites à chaque fois) : elle en garde la liste,
+// et chaque image est copiée UNE seule fois à côté (_backups/images).
+async function exportLeger(){ const out={v:3,date:new Date().toISOString(),stores:{},images:[]}, im=[];
+  for(const s of ['projects','montages','players','folders','meta','boards'])out.stores[s]=await dbAll(s);
+  for(const b of await dbAll('blobs')){ const bl=b&&b.blob; if(!bl||(bl.type||'').indexOf('video')>=0||bl.size>8*1024*1024)continue; out.images.push(b.id); im.push(b); }
+  return {out,im}; }
+let _bkIm=null;
+async function _bkImages(im){ if(!_bkIm){ const r=await fetch(AI_BASE+'/backup_images').then(x=>x.json()); if(!r||!r.ok)return; _bkIm=r.images||{}; }
+  for(const b of im){ if(_bkIm[b.id]===b.blob.size)continue; const fd=new FormData(); fd.append('id',String(b.id)); fd.append('file',b.blob,'image');
+    const r=await fetch(AI_BASE+'/backup_image',{method:'POST',body:fd}).then(x=>x.json()); if(!r||!r.ok)return; _bkIm[b.id]=b.blob.size; await new Promise(z=>setTimeout(z,15)); } }
 async function importAllData(obj){ if(!obj||!obj.stores)return 0; let n=0;
+  if(obj.images&&obj.images.length){ const la=new Set((await dbAll('blobs')).map(b=>b&&b.id)); for(const id of obj.images){ if(la.has(id))continue; try{ const x=await fetch(AI_BASE+'/backup_image?id='+encodeURIComponent(id)); if(x.ok)await dbPut('blobs',{id,blob:await x.blob()}); }catch(e){} } }
   for(const s in obj.stores){ for(const rec of (obj.stores[s]||[])){ try{ await dbPut(s,rec); n++; }catch(e){} } }
   for(const b of (obj.blobs||[])){ try{ const bl=await (await fetch(b.du)).blob(); await dbPut('blobs',{id:b.id,blob:bl}); }catch(e){} }
   return n; }
 let _bkT=0,_bkBusy=false;
 async function autoBackupToServer(force){ try{ if(_bkBusy)return; const now=Date.now(); if(!force&&now-_bkT<90000)return; _bkBusy=true;
-    const data=await exportAllData();
-    // ANTI-ÉCRASEMENT : si le nombre de dossiers a CHUTÉ brutalement (perte accidentelle), on NE sauvegarde PAS tout de
-    // suite — on protège la dernière bonne sauvegarde (le temps de restaurer). Les copies datées restent de toute façon.
-    try{ const curN=((data.stores&&data.stores.projects)||[]).filter(p=>p&&p.id!=='__scratch__').length; const lastN=+(localStorage.getItem('mlz_lastBkN')||'-1');
-      if(lastN>2 && curN < lastN-2){ _bkBusy=false; return; }
-      localStorage.setItem('mlz_lastBkN',String(curN)); }catch(e){}
-    _bkT=now; const json=JSON.stringify(data); const fd=new FormData(); fd.append('file',new Blob([json],{type:'application/json'}),'workspace.json');
-    await fetch(AI_BASE+'/backup_save',{method:'POST',body:fd}).then(r=>r&&r.json()).catch(()=>null);
+    const {out:data,im}=await exportLeger();
+    // ANTI-ÉCRASEMENT : base vide (purge) -> on ne touche pas à la dernière bonne sauvegarde. Forte baisse du nombre de dossiers -> le moteur
+    // met d'abord l'ancienne sauvegarde de côté (elle reste dans la liste à restaurer), puis on sauvegarde : elle ne reste plus jamais bloquée.
+    const curN=(data.stores.projects||[]).filter(p=>p&&p.id!=='__scratch__').length; let lastN=-1; try{ lastN=+(localStorage.getItem('mlz_lastBkN')||'-1'); }catch(e){}
+    if(lastN>0&&curN===0){ _bkBusy=false; return; }
+    _bkT=now; const fd=new FormData(); fd.append('file',new Blob([JSON.stringify(data)],{type:'application/json'}),'workspace.json');
+    const r=await fetch(AI_BASE+'/backup_save'+(lastN>2&&curN<lastN-2?'?garder=1':''),{method:'POST',body:fd}).then(r=>r&&r.json()).catch(()=>null);
+    if(r&&r.ok){ try{ localStorage.setItem('mlz_lastBkN',String(curN)); }catch(e){} await _bkImages(im); }
   }catch(e){} _bkBusy=false; }
 // Restauration MANUELLE d'une sauvegarde automatique (liste datée côté moteur). N'EFFACE rien : ré-ajoute les dossiers.
 async function restoreAutoBackupPicker(){
@@ -6873,13 +6884,29 @@ function _drawShape0(c,W,H,a){
 }
 
 function pickMime(){const c=['audio/webm;codecs=opus','audio/webm','audio/mp4'];for(const m of c){if(window.MediaRecorder&&MediaRecorder.isTypeSupported&&MediaRecorder.isTypeSupported(m))return m;}return '';}
-async function ensureMic(){ if(micStream)return true;
+// ===== s91 : le micro de la voix off reste VIVANT. Il était ouvert une fois pour toute la session : si l'ordinateur changeait de
+// micro (iPhone, casque, veille), l'app enregistrait du silence total sans rien dire. Un vrai micro n'envoie jamais des zéros exacts.
+let _micAn=null,_micVieux=false,_micGarde=null;
+function micZero(){ if(!_micAn)return false; const b=new Float32Array(_micAn.fftSize); _micAn.getFloatTimeDomainData(b); for(let i=0;i<b.length;i++)if(b[i]!==0)return false; return true; }
+function micEnregistre(){ return !!((mediaRecorder&&mediaRecorder.state==='recording')||(typeof mRecorder!=='undefined'&&mRecorder&&mRecorder.state==='recording')); }
+function micFerme(){ try{ micStream&&micStream.getTracks().forEach(t=>t.stop()); }catch(e){} try{ _micAC&&_micAC.close(); }catch(e){} micStream=micRecStream=_micAC=_micAn=mediaRecorder=null; _micVieux=false; }
+async function micVivant(){ if(!micStream||_micVieux)return false; const t=micStream.getAudioTracks()[0]; if(!t||t.readyState!=='live'||t.muted)return false;
+  if(!_micAC||!_micAn)return true;
+  if(_micAC.state!=='running'){ try{ await Promise.race([_micAC.resume(),new Promise(r=>setTimeout(r,400))]); }catch(e){} if(_micAC.state!=='running')return false; }
+  for(let i=0;i<6;i++){ if(!micZero())return true; await new Promise(r=>setTimeout(r,50)); } return false; }
+try{ navigator.mediaDevices.addEventListener('devicechange',()=>{ _micVieux=true; }); }catch(e){}
+// Pendant l'enregistrement : on prévient tout de suite si le micro est coupé (1 s), s'il n'a jamais rien envoyé (3 s) ou s'il se tait
+// totalement ensuite (10 s : certains casques envoient des zéros entre deux phrases, il ne faut pas les couper pour ça).
+function micSurveille(arret){ clearInterval(_micGarde); let z=0,m=0,vu=false; _micGarde=setInterval(()=>{ if(!micEnregistre()){ clearInterval(_micGarde); return; } const t=micStream&&micStream.getAudioTracks()[0];
+  m=((t&&t.readyState!=='live')||(_micAC&&_micAC.state!=='running'))?m+1:0; if(micZero())z++; else { z=0; vu=true; } if(m<4&&z<(vu?40:12))return; clearInterval(_micGarde); _micVieux=true; arret(); alert('Le micro n\'envoie plus de son : l\'enregistrement est arrêté. Relance-le.'); },250); }
+async function blobMuet(blob){ try{ const c=new OfflineAudioContext(1,1,48000), b=await c.decodeAudioData(await blob.arrayBuffer()); for(let k=0;k<b.numberOfChannels;k++){ const d=b.getChannelData(k); for(let i=0;i<d.length;i++)if(Math.abs(d[i])>1e-4)return false; } return true; }catch(e){ return false; } }
+async function ensureMic(){ if(micStream){ if(micEnregistre()||await micVivant())return true; micFerme(); }
   if(location.protocol==='file:'){alert("Ouvre l'appli via son adresse https pour le micro.");return false;}
   try{ micStream=await navigator.mediaDevices.getUserMedia({audio:{ echoCancellation:false, noiseSuppression:false, autoGainControl:false }}); MIME=pickMime();
     // Niveau RÉGULIER dès la 1re prise : on coupe l'AGC du navigateur (qui montait progressivement)
     // et on applique NOTRE gain constant + un compresseur doux -> chaque voix sort au même volume, propre.
     try{ _micAC=new (window.AudioContext||window.webkitAudioContext)(); await _micAC.resume();
-      const _src=_micAC.createMediaStreamSource(micStream); const _g=_micAC.createGain(); _g.gain.value=2.0;
+      const _src=_micAC.createMediaStreamSource(micStream); _micAn=_micAC.createAnalyser(); _micAn.fftSize=2048; _src.connect(_micAn); const _g=_micAC.createGain(); _g.gain.value=2.0;
       const _cp=_micAC.createDynamicsCompressor(); _cp.threshold.value=-24; _cp.knee.value=30; _cp.ratio.value=3; _cp.attack.value=0.003; _cp.release.value=0.25;
       const _dst=_micAC.createMediaStreamDestination(); _src.connect(_g); _g.connect(_cp); _cp.connect(_dst); micRecStream=_dst.stream;
     }catch(e){ micRecStream=micStream; }
@@ -6939,9 +6966,9 @@ async function startRec(a){ if(!a)return; if(!await ensureMic())return; chunks=[
   if(!mediaRecorder){ try{ mediaRecorder=MIME?new MediaRecorder((micRecStream||micStream),{mimeType:MIME}):new MediaRecorder((micRecStream||micStream)); }catch(e){ alert('Enregistrement indisponible : '+e.message); return; } }
   if(mediaRecorder.state==='recording'){ try{mediaRecorder.stop();}catch(e){} }
   mediaRecorder.ondataavailable=e=>{if(e.data&&e.data.size)chunks.push(e.data);};
-  mediaRecorder.onstop=async()=>{let blob=new Blob(chunks,{type:MIME||'audio/webm'}); try{ const t=await trimVoiceBlob(blob); if(t)blob=t; }catch(e){} const id=uid();await dbPut('blobs',{id,blob});recAction.audioId=id; try{ recAction._voiceDur=await blobDuration(blob); }catch(e){} save();renderAll();
+  mediaRecorder.onstop=async()=>{let blob=new Blob(chunks,{type:MIME||'audio/webm'}); if(await blobMuet(blob)){ _micVieux=true; return; } try{ const t=await trimVoiceBlob(blob); if(t)blob=t; }catch(e){} const id=uid();await dbPut('blobs',{id,blob});recAction.audioId=id; try{ recAction._voiceDur=await blobDuration(blob); }catch(e){} save();renderAll();
     if(typeof aiwin!=='undefined'&&aiwin&&aiwin.open&&aiwin.action===recAction){ aiwin._voiceAud=null; aiwin._voiceAudId=null; renderAiTimeline(); }};
-  mediaRecorder.start(); $('recind').classList.remove('hidden'); }
+  mediaRecorder.start(); $('recind').classList.remove('hidden'); micSurveille(stopRec); }
 function stopRec(){ if(mediaRecorder&&mediaRecorder.state!=='inactive')mediaRecorder.stop(); $('recind').classList.add('hidden'); }
 
 // scrub (déplacer la tête de lecture en cliquant-glissant sur la règle ou le fond)
@@ -7528,14 +7555,14 @@ async function analyzeAiClip(onDone){ const a=aiwin.action; if(!a)return;
   // pistes couvrent tout le clip, donc les rectangles TIENNENT sur les joueurs (silhouettes du dessus peu
   // distinctives = le suivi décroche vite sinon). La vue de côté reste en stride 2 (inchangée).
   const _stride=_topdown?'1':'2';
-  const fd=new FormData(); fd.append('vkey',vkey); fd.append('t0',(a.in||0)); fd.append('t1',(a.out||0)); fd.append('model',_model); fd.append('conf','0.20'); fd.append('min_len','3'); fd.append('stride',_stride); fd.append('imgsz',_imgsz); fd.append('maxp','26'); { const _cc=aiFieldCals(a); if(_cc)fd.append('cals',_cc); } if(!have) fd.append('file',blob,(project.videoName||'video.mp4'));
+  const fd=new FormData(); fd.append('vkey',vkey); fd.append('t0',(a.in||0)); fd.append('t1',(a.out||0)); fd.append('model',_model); fd.append('conf','0.20'); fd.append('min_len','3'); fd.append('stride',_stride); fd.append('imgsz',_imgsz); fd.append('maxp','26'); { const _cc=aiFieldCals(a); if(_cc)fd.append('cals',_cc); } fd.append('ball','1'); if(!have) fd.append('file',blob,(project.videoName||'video.mp4'));
   if(_topdown)aiBar('⬆️ Vue de haut détectée — modèle renforcé (1re fois : téléchargement du modèle)…');
   aiBar(have?'🚀 Analyse du clip…':'⬆️ Envoi de la vidéo (1re fois)…');
   let r0; try{ r0=await fetch(AI_BASE+'/upload',{method:'POST',body:fd}).then(r=>r.json()); }catch(e){ aiBar('❌ Échec de l\'envoi.'); setTimeout(aiBarHide,2500); return; }
   const job=r0&&r0.job; if(!job){ aiBar('❌ Analyse non démarrée.'); setTimeout(aiBarHide,2200); return; }
   const poll=async()=>{ let s; try{ s=await fetch(AI_BASE+'/status/'+job).then(r=>r.json()); }catch(e){ aiBar('❌ Connexion perdue.'); return; }
     aiBar('🤖 '+(s.msg||('Analyse… '+(s.progress||0)+'%'))+' <button class="btn sm danger" id="aiCancel">Stop</button>'); const cc=$('aiCancel'); if(cc)cc.onclick=()=>{ fetch(AI_BASE+'/cancel/'+job,{method:'POST'}).catch(()=>{}); };
-    if(s.state==='done'){ try{ const d=await fetch(AI_BASE+'/tracks/'+job).then(r=>r.json()); const list=(d&&d.tracks)||[]; if(!list.length){ aiBar('Aucun joueur détecté ici. <button class="btn sm" id="aiClose">OK</button>'); const c=$('aiClose'); if(c)c.onclick=aiBarHide; return; } const cands=list.map(t=>({ id:t.id, color:t.color||'#00e08f', points:smoothTrk((t.points||[]).map(p=>({t:p.t,x:p.x,y:p.y,w:p.w,h:p.h}))) })); aiCacheMap[a.id]=cands; const _pf=(d&&d.perframe)||null; aiPfMap[a.id]=_pf; if(aiwin.action!==a){ aiBarHide(); return; } if(aiwin.open){ aiwin.cands=cands; aiwin._perframe=_pf; aiwin._detBoxes=null; } if(typeof onDone==='function'){ renderAiTimeline(); try{onDone(cands);}catch(e){} return; } aiBar('✅ '+cands.length+' joueurs détectés — choisis un outil et clique un joueur. <button class="btn sm" id="aiClose">OK</button>'); const c=$('aiClose'); if(c)c.onclick=aiBarHide; setTimeout(aiBarHide,3500); renderAiTimeline(); }catch(e){ aiBar('❌ Résultat illisible.'); } return; }
+    if(s.state==='done'){ try{ const d=await fetch(AI_BASE+'/tracks/'+job).then(r=>r.json()); const list=(d&&d.tracks)||[]; if(!list.length){ aiBar('Aucun joueur détecté ici. <button class="btn sm" id="aiClose">OK</button>'); const c=$('aiClose'); if(c)c.onclick=aiBarHide; return; } const cands=list.map(t=>({ id:t.id, color:t.color||'#00e08f', points:smoothTrk((t.points||[]).map(p=>({t:p.t,x:p.x,y:p.y,w:p.w,h:p.h}))) })); aiCacheMap[a.id]=cands; try{ if(d&&Array.isArray(d.ball)&&d.ball.length)_applyBallPts(a,d.ball); }catch(e){} const _pf=(d&&d.perframe)||null; aiPfMap[a.id]=_pf; if(aiwin.action!==a){ aiBarHide(); return; } if(aiwin.open){ aiwin.cands=cands; aiwin._perframe=_pf; aiwin._detBoxes=null; } if(typeof onDone==='function'){ renderAiTimeline(); try{onDone(cands);}catch(e){} return; } aiBar('✅ '+cands.length+' joueurs détectés — choisis un outil et clique un joueur. <button class="btn sm" id="aiClose">OK</button>'); const c=$('aiClose'); if(c)c.onclick=aiBarHide; setTimeout(aiBarHide,3500); renderAiTimeline(); }catch(e){ aiBar('❌ Résultat illisible.'); } return; }
     if(s.state==='error'||s.state==='cancelled'){ if(s.state==='cancelled'){ aiBarHide(); return; } aiBar('❌ '+(s.msg||'Erreur')+' <button class="btn sm" id="aiClose">OK</button>'); const c=$('aiClose'); if(c)c.onclick=aiBarHide; return; }
     setTimeout(poll,800); };
   poll();
@@ -7773,20 +7800,55 @@ function drawBallTrail(c,W,H,an,t,K,alpha){
 // et la vidéo avance d'1 ou 2 images à chaque clic (un tir va trop vite pour 0,33 s).
 function _manBallUp(nx,ny,lx,ly,moved,a,rect){
   let an=aiwin._manAnno; const asp=(rect&&rect.dh)?rect.dw/rect.dh:16/9;
+  if(!an){ const ex=(a.aiAnnos||[]).find(o=>o&&o.ball&&o.trk&&!o._deleted); if(ex){ an=ex; aiwin._manAnno=an; } }
   if(!an){ an=mkAnno('spot'); an.space='player'; an.trackOnly=true; an.manual=true; an.manualLock=true; an.ball=true; an.trk=[]; an.tin=a.in; an.tout=a.out; an.corr=[]; an._w=0.012; an._h=0.012*asp; a.aiAnnos=a.aiAnnos||[]; a.aiAnnos.push(an); aiwin._manAnno=an; }
-  an.trk=an.trk.filter(p=>Math.abs(p.t-vid.currentTime)>0.004);
+  { const _st=Math.max(1,+(aiwin._manBallStep||2))/aiwinFps(); an.trk=an.trk.filter(p=>Math.abs(p.t-vid.currentTime)>(p.ai?_st*0.99:0.004)); }
   if(moved){ const w=Math.max(0.004,Math.abs(lx-nx)), h=Math.max(0.004,Math.abs(ly-ny)); const sz=Math.max(w,h/asp); an._w=sz; an._h=sz*asp; an.trk.push({t:+vid.currentTime.toFixed(3),x:(nx+lx)/2,y:(ny+ly)/2,w:an._w,h:an._h}); }
   else an.trk.push({t:+vid.currentTime.toFixed(3),x:nx,y:ny,w:an._w,h:an._h});
   an.trk.sort((u,v)=>u.t-v.t); save(); renderAiTimeline(); aiwinParams();
   const fr=Math.max(1,+(aiwin._manBallStep||2)); const nt=Math.min(a.out, vid.currentTime+fr/aiwinFps()); if(nt>vid.currentTime+0.001) seekTo(nt); }
+/* s83 : pose le ballon calculé par le moteur (même annotation que le ballon manuel ; les clics manuels sont gardés) */
+function _applyBallPts(a, pts){ if(!a||!pts||!pts.length)return null;
+  const asp=(vid.videoWidth&&vid.videoHeight)?vid.videoWidth/vid.videoHeight:16/9;
+  const conv=pts.map(p=>{ const sz=Math.max(0.008,p.w||0,(p.h||0)/asp); return {t:+(+p.t).toFixed(3),x:p.x,y:p.y,w:sz,h:sz*asp,ai:1}; });
+  a.aiAnnos=a.aiAnnos||[]; let an=a.aiAnnos.find(o=>o&&o.ball&&o.trk&&!o._deleted);
+  if(an){ const man=an.trk.filter(p=>!p.ai); an.trk=man.concat(conv.filter(p=>!man.some(m=>Math.abs(m.t-p.t)<0.12))).sort((u,v)=>u.t-v.t); }
+  else { an=mkAnno('spot'); an.space='player'; an.trackOnly=true; an.manual=true; an.manualLock=true; an.ball=true; an.tin=a.in; an.tout=a.out; an.corr=[]; an.trk=conv; a.aiAnnos.push(an); }
+  const ws=conv.map(p=>p.w).sort((u,v)=>u-v); an._w=ws[ws.length>>1]; an._h=an._w*asp; an.auto=true;
+  save(); try{ renderAiTimeline(); }catch(e){} try{ aiwinDraw(); }catch(e){}
+  return an; }
+/* ===== s82/s83 : BALLON AUTOMATIQUE — le moteur cherche le ballon sur toute l'action (route /ball) ===== */
+async function ballAuto(){ const a=aiwin&&aiwin.action; if(!a||aiwin._ballBusy)return; aiwin._ballBusy=true; aiwinParams();
+  const end=(m,ms)=>{ aiBar(m); setTimeout(aiBarHide,ms||2600); };
+  try{ const blob=await getVideoBlob(); if(!blob){ end('❌ Vidéo introuvable — clique « 🎬 Recharger la vidéo » puis réessaie.',3600); return; }
+    let vkey=_aiSrcVkey(blob);
+    const send=async()=>{ const fd=new FormData(); fd.append('vkey',vkey); fd.append('t0',(+a.in||0).toFixed(3)); fd.append('t1',(+a.out||0).toFixed(3)); const cc=aiFieldCals(a); if(cc)fd.append('cals',cc); return fetch(AI_BASE+'/ball',{method:'POST',body:fd}).then(r=>r.json()); };
+    aiBar('⚽ Recherche du ballon…'); let r0; try{ r0=await send(); }catch(e){ end('❌ Moteur IA indisponible.'); return; }
+    if(r0&&r0.need_file){ aiBar('📤 Préparation de la vidéo…'); try{ const vk=await aiEnsureUploaded(); if(typeof vk==='string'&&vk)vkey=vk; r0=await send(); }catch(e){} }
+    const job=r0&&r0.job; if(!job){ end('❌ Recherche du ballon non démarrée.'); return; }
+    aiwin._activeJobs=(aiwin._activeJobs||[]).concat([job]); let s=null;
+    while(true){ await new Promise(r=>setTimeout(r,700));
+      if(!aiwin.open||aiwin.action!==a){ try{ cancelAiJobs([job]); }catch(e){} return; }
+      try{ s=await fetch(AI_BASE+'/status/'+job).then(r=>r.json()); }catch(e){ end('❌ Moteur IA indisponible.'); return; }
+      if(s.state==='done')break;
+      if(s.state==='error'||s.state==='cancelled'){ aiwin._activeJobs=(aiwin._activeJobs||[]).filter(j=>j!==job); if(s.state==='error')end('❌ '+(s.msg||'Erreur ballon'),3600); else aiBarHide(); return; }
+      aiBar('⚽ '+(s.msg||'Recherche du ballon…')); }
+    aiwin._activeJobs=(aiwin._activeJobs||[]).filter(j=>j!==job);
+    let d=null; try{ d=await fetch(AI_BASE+'/tracks/'+job).then(r=>r.json()); }catch(e){}
+    const pts=(d&&d.tracks&&d.tracks[0]&&d.tracks[0].points)||[]; if(!pts.length){ end('Aucun ballon trouvé sur cette action.',3000); return; }
+    _applyBallPts(a, pts);
+    end('✅ '+((s&&s.msg)||'Ballon trouvé'),3600);
+  } finally{ aiwin._ballBusy=false; aiwinParams(); } }
 function _manModeHTML(mm){ const ball=!!aiwin._manBall, lock=!!(mm&&aiwin._manAnno); const b=(on,id,txt)=>'<button type="button" class="btn sm'+(on?' acc':'')+'" id="'+id+'" style="flex:1"'+(lock?' disabled':'')+'>'+txt+'</button>';
   let h='<div style="font-size:11.5px;color:#9fb5ac;margin-bottom:4px">Je suis :</div><div style="display:flex;gap:6px;margin-bottom:8px">'+b(!ball,'mmJ','🏃 Un joueur')+b(ball,'mmB','⚽ Le ballon')+'</div>';
   if(ball){ const s=+(aiwin._manBallStep||2); h+='<div style="font-size:11.5px;color:#9fb5ac;margin-bottom:4px">Avance à chaque clic :</div><div style="display:flex;gap:6px;margin-bottom:8px">'+[1,2,4].map(n=>'<button type="button" class="btn xs'+(s===n?' acc':'')+'" data-mbs="'+n+'" style="flex:1'+(s===n?';background:#00e08f;color:#06210f;font-weight:800;border-color:#00e08f':'')+'">'+n+' image'+(n>1?'s':'')+'</button>').join('')+'</div>'
+    +'<button type="button" class="btn sm acc" id="mmBA" style="width:100%;margin-bottom:8px"'+((lock||aiwin._ballBusy)?' disabled':'')+'>'+(aiwin._ballBusy?'⏳ Recherche du ballon…':'🤖 Trouver le ballon automatiquement')+'</button>'
     +'<div class="hint" style="margin:-2px 0 8px">Clique le <b>centre du ballon</b> à chaque image. Glisse un petit carré dessus pour régler sa taille (quand il s\'éloigne, il rétrécit). La trajectoire est lissée entre tes points.</div>'; }
   return h; }
 function _manModeWire(){ const j=document.getElementById('mmJ'), b=document.getElementById('mmB');
   if(j)j.onclick=()=>{ aiwin._manBall=false; aiwinParams(); }; if(b)b.onclick=()=>{ aiwin._manBall=true; aiwinParams(); };
-  document.querySelectorAll('[data-mbs]').forEach(x=>x.onclick=()=>{ aiwin._manBallStep=+x.dataset.mbs; aiwinParams(); }); }
+  document.querySelectorAll('[data-mbs]').forEach(x=>x.onclick=()=>{ aiwin._manBallStep=+x.dataset.mbs; aiwinParams(); });
+  const ba=document.getElementById('mmBA'); if(ba)ba.onclick=()=>ballAuto(); }
 /* ===== s74b : MOUVEMENT DE LA CAMÉRA (sans calibrage) — pour recaler la traînée du ballon ===== */
 // On compare chaque image à la précédente (vidéo réduite à 200 px de large, en gris) par blocs : chaque bloc
 // donne son décalage, on garde la MÉDIANE (un joueur qui bouge dans un bloc ne fausse pas le résultat).
@@ -13422,7 +13484,7 @@ async function toggleMontageRec(){
   mRecAnchor=(mtlSel&&mtlSel.kind==='image')?mtlSel.start:mPlayT; const tgt=(mtlSel&&mtlSel.kind==='image')?mtlSel:null;
   mRecChunks=[]; const mime=pickMime(); mRecorder=mime?new MediaRecorder((micRecStream||micStream),{mimeType:mime}):new MediaRecorder((micRecStream||micStream));
   mRecorder.ondataavailable=e=>{ if(e.data&&e.data.size)mRecChunks.push(e.data); };
-  mRecorder.onstop=async()=>{ let blob=new Blob(mRecChunks,{type:mime||'audio/webm'}); try{ const t=await trimVoiceBlob(blob); if(t)blob=t; }catch(e){} const blobId='m_'+uid(); await dbPut('blobs',{id:blobId,blob});
+  mRecorder.onstop=async()=>{ let blob=new Blob(mRecChunks,{type:mime||'audio/webm'}); if(await blobMuet(blob)){ _micVieux=true; mstat('🎙 Aucun son reçu du micro : voix non ajoutée.'); return; } try{ const t=await trimVoiceBlob(blob); if(t)blob=t; }catch(e){} const blobId='m_'+uid(); await dbPut('blobs',{id:blobId,blob});
     const d=await blobDuration(blob); const media={id:uid(),kind:'audio',name:'Voix '+fmt(mRecAnchor),blobId,dur:d}; project.media.push(media);
     // La voix se pose JUSTE EN DESSOUS du clip vidéo à cet endroit (et se lie à lui) ; sinon sur la 1re piste.
     const par=(project.timeline.clips||[]).find(c=>(c.kind==='analytic'||c.kind==='raw'||c.kind==='video')&&mRecAnchor>=c.start-0.05&&mRecAnchor<c.start+c.dur+0.05&&!c.voiceId);
@@ -13433,7 +13495,7 @@ async function toggleMontageRec(){
     if(tgt){ tgt.dur=Math.max(tgt.dur,d); }  // item 41 : l'image s'étire à la voix
     mtlSel=nclip; mtlSelSet.clear(); mtlSelSet.add(nclip.id);
     save(); renderMediaLib(); renderMTL(); showParam(); mstat('🎙 Voix ajoutée ('+d.toFixed(1)+'s)'+(tgt?' — image ajustée à la voix.':(par?' — liée sous le clip vidéo.':' sur '+track+'.'))); };
-  mRecorder.start(); $('mRec').classList.add('on'); mstat('🎙 Enregistrement… reclique « Voix » pour arrêter.');
+  mRecorder.start(); $('mRec').classList.add('on'); micSurveille(()=>{ try{ mRecorder.stop(); }catch(e){} $('mRec').classList.remove('on'); }); mstat('🎙 Enregistrement… reclique « Voix » pour arrêter.');
 }
 // --- arrêt sur image dans le montage (item 40) ---
 async function montageFreeze(){ const _st=mStackAt(mPlayT); const c=(_st.length>1&&((_st.includes(mtlSel)&&_mIsVid(mtlSel)&&mtlSel)||_st.slice().reverse().find(_mIsVid)))||_st[0]; const _mult=_st.length>1&&!window._mHevcMode;
