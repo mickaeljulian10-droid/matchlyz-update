@@ -3091,6 +3091,45 @@ def _calib_src(vpath, a, b, margin=3.0):
     _p, _off = _seekable_for_window(vpath, a, b, margin=margin)
     return _p, _off, True
 
+# ---- s95 : l'aperçu de montage ne doit jamais remplir le disque ----
+_S95_MIN_FREE = 4 * 1024**3   # place toujours laissée libre (rendu final + système)
+class _S95Full(Exception):
+    pass
+
+def _s95_free(path):
+    try: return shutil.disk_usage(os.path.dirname(os.path.abspath(path))).free
+    except Exception: return None
+
+def _s95_room(vpath):
+    free = _s95_free(vpath)
+    if free is None: return True
+    try: need = int(os.path.getsize(vpath) * 1.5)
+    except Exception: need = 0
+    return free >= need + _S95_MIN_FREE
+
+def _s95_run(cmd, part, timeout):
+    """Lance ffmpeg en surveillant le disque : arrêt et suppression du fichier partiel si la place manque."""
+    import subprocess, tempfile, time as _t
+    with tempfile.TemporaryFile() as err:
+        pr = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=err)
+        t0 = _t.time(); full = False; late = False
+        while pr.poll() is None:
+            try: pr.wait(2)
+            except subprocess.TimeoutExpired: pass
+            if pr.poll() is not None: break
+            free = _s95_free(part)
+            full = free is not None and free < _S95_MIN_FREE
+            late = _t.time() - t0 > timeout
+            if full or late:
+                pr.kill(); pr.wait(); break
+        if full or late:
+            try: os.remove(part)
+            except Exception: pass
+            if full: raise _S95Full()
+            raise RuntimeError("délai dépassé")
+        err.seek(0, 2); n = err.tell(); err.seek(max(0, n - 4000))
+        return err.read()
+
 def _ensure_intra(vpath):
     """Version TOUT-EN-IMAGES-CLÉS (all-intra, comme le Motion JPEG de LiveTag) : chaque image est
     autonome -> le positionnement image par image est QUASI INSTANTANÉ (aucune image à re-décoder
@@ -3116,6 +3155,10 @@ def _ensure_intra(vpath):
             print("Export : proxy léger DIFFÉRÉ (suivi IA en cours) :", os.path.basename(vpath), flush=True)
             return vpath
         import subprocess
+        # s95 : disque presque plein -> pas d'aperçu (il est facultatif, on lit la source).
+        if not _s95_room(vpath):
+            print("Export : aperçu léger IGNORÉ (disque presque plein) :", os.path.basename(vpath), flush=True)
+            return vpath
         part = out + ".part"
         # DÉTECTION HDR : une source iPhone 4K HDR (HLG/HDR10) ré-encodée SANS retirer l'étiquette HDR
         # ressort NOIRE dans le navigateur (même cause qu'à l'import). On force donc une sortie SDR (BT.709),
@@ -3162,8 +3205,10 @@ def _ensure_intra(vpath):
                 cmd = (pre + ["-i", vpath, "-vf", vf]
                        + enc + ["-pix_fmt", "yuv420p"] + bt709 + common + [part])
                 try:
-                    r = subprocess.run(cmd, capture_output=True, timeout=14400)
-                    last = r.stderr or b""
+                    last = _s95_run(cmd, part, 14400)
+                except _S95Full:
+                    print("Export : aperçu léger ARRÊTÉ (disque presque plein) :", os.path.basename(vpath), flush=True)
+                    return vpath
                 except Exception as e:
                     last = str(e).encode(); continue
                 if os.path.exists(part) and os.path.getsize(part) > 0 and _mp4_ok(part):
@@ -3765,6 +3810,67 @@ def rec_get(name: str):
         return JSONResponse({"error": "introuvable"}, status_code=404)
     mt = "video/mp4" if safe.endswith(".mp4") else ("video/quicktime" if safe.endswith(".mov") else "video/webm")
     return FileResponse(str(p), media_type=mt)
+
+# s81 : enregistrement des rendus SANS passer par la mémoire de la page (gros montages de téléphone).
+def _s81_safe(name):
+    return re.sub(r"[^a-zA-Z0-9_.-]", "_", name or "")
+
+def _s81_downloads():
+    d = Path.home() / "Downloads"
+    try: d.mkdir(exist_ok=True)
+    except Exception: pass
+    return d if d.is_dir() else Path.home()
+
+@app.get("/rec_info")
+def rec_info(name: str = ""):
+    safe = _s81_safe(name); p = REC / safe
+    if not safe or not p.is_file():
+        return {"ok": False, "missing": True}
+    return {"ok": True, "size": p.stat().st_size}
+
+@app.post("/rec_save")
+def rec_save(name: str = Form(...), fname: str = Form("")):
+    """Copie le rendu terminé dans Téléchargements (lien dur si même disque, sinon copie) -> aucun transfert réseau."""
+    try:
+        safe = _s81_safe(name); src = REC / safe
+        if not safe or not src.is_file():
+            return JSONResponse({"ok": False, "error": "introuvable"}, status_code=404)
+        ext = src.suffix or ".mp4"
+        base = re.sub(r'[\\/:*?"<>|\x00-\x1f]', "_", (fname or "").strip()).strip(" .") or src.stem
+        if base.lower().endswith(ext.lower()): base = base[:-len(ext)]
+        dd = _s81_downloads(); dest = dd / (base + ext); k = 2
+        while dest.exists():
+            dest = dd / ("%s (%d)%s" % (base, k, ext)); k += 1
+        want = src.stat().st_size
+        try:
+            os.link(str(src), str(dest))
+        except Exception:
+            tmp = dd / (".%s.mlzpart" % dest.name)
+            shutil.copyfile(str(src), str(tmp)); os.replace(str(tmp), str(dest))
+        got = dest.stat().st_size
+        if got != want:
+            try: os.remove(str(dest))
+            except Exception: pass
+            return JSONResponse({"ok": False, "error": "copie incomplète (%d/%d)" % (got, want)}, status_code=500)
+        print("rec_save : ✅ %s -> %s (%.0f Mo)" % (safe, dest, got / 1048576.0), flush=True)
+        return {"ok": True, "path": str(dest), "size": got}
+    except Exception as e:
+        print("rec_save : EXCEPTION :", str(e), flush=True)
+        return JSONResponse({"ok": False, "error": str(e)}, status_code=500)
+
+@app.post("/rec_reveal")
+def rec_reveal(path: str = Form(...)):
+    """Montre le fichier enregistré dans le Finder / l'Explorateur (seulement dans Téléchargements)."""
+    try:
+        p = Path(path).resolve(); dd = _s81_downloads().resolve()
+        if dd not in p.parents or not p.exists():
+            return {"ok": False}
+        if _sys0.platform == "darwin": subprocess.Popen(["open", "-R", str(p)])
+        elif os.name == "nt": subprocess.Popen(["explorer", "/select,", str(p)])
+        else: subprocess.Popen(["xdg-open", str(p.parent)])
+        return {"ok": True}
+    except Exception as e:
+        return {"ok": False, "error": str(e)}
 
 # ============ CONVERSION AUTO À L'IMPORT (iPhone HEVC/HDR 10 bits -> H.264 1080p SDR) ============
 # Le lecteur du navigateur (Chromium) n'affiche PAS le HEVC 10 bits HDR (vidéos iPhone 4K) : on a le

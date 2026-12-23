@@ -5174,10 +5174,23 @@ $('fwd5').onclick=()=>{ if(window._lmMode){ lmSeekBy(5); return; } vid.currentTi
   const mb=$('tMute'), vl=$('tVol');
   if(vl)vl.oninput=()=>{ const v=(+vl.value)/100; try{vid.volume=v;vid.muted=(v<=0);}catch(e){} if(mb)mb.textContent=v<=0?'🔇':'🔊'; };
   if(mb)mb.onclick=()=>{ try{vid.muted=!vid.muted;}catch(e){} if(vid.muted)mb.textContent='🔇'; else { mb.textContent='🔊'; if(vid.volume===0){try{vid.volume=1;}catch(e){} if(vl)vl.value=100;} } };
-  const applyTZ=()=>{ const w=$('vidwrap'); if(!w)return; vid.style.transformOrigin=(tzF[0]*100)+'% '+(tzF[1]*100)+'%'; vid.style.transform='scale('+tzoom+')'; w.style.overflow=tzoom>1.01?'hidden':''; };
+  const _tzEls=()=>[vid,document.getElementById('liveRawEl')].filter(Boolean);   // s81b : vidéo + image du direct
+  const applyTZ=()=>{ const w=$('vidwrap'); if(!w)return; if(tzoom<=1.01)tzF=[0.5,0.5]; const zo=tzoom>1.01;
+    _tzEls().forEach(el=>{ el.style.transformOrigin=(tzF[0]*100)+'% '+(tzF[1]*100)+'%'; el.style.transform=zo?('scale('+tzoom+')'):''; });
+    w.style.overflow=zo?'hidden':''; w.style.cursor=zo?'grab':''; };
   let z=$('tZoomIn'); if(z)z.onclick=()=>{ tzoom=Math.min(4,tzoom+0.25); applyTZ(); }; z=$('tZoomOut'); if(z)z.onclick=()=>{ tzoom=Math.max(1,tzoom-0.25); applyTZ(); };
   { const rb=$('tRender'); if(rb)rb.onclick=()=>{ if(!sel){ alert('Sélectionne d\'abord un clip / tag dans la timeline.'); return; } openRenderPanel(sel); }; }
-  const vw=$('vidwrap'); if(vw)vw.addEventListener('click',ev=>{ if(tzoom<=1.01)return; const r=vid.getBoundingClientRect(); tzF=[Math.max(0,Math.min(1,(ev.clientX-r.left)/r.width)),Math.max(0,Math.min(1,(ev.clientY-r.top)/r.height))]; applyTZ(); });
+  // s81b : image zoomée = on l'ATTRAPE et elle suit la souris (comme dans le Montage). Point p affiché en
+  // O + z·(p − O) : déplacer l'origine O de dO décale l'image de (1 − z)·dO -> dO = −d / (z − 1).
+  const vw=$('vidwrap'); if(vw){ let _tzDragged=false;
+    vw.addEventListener('mousedown',ev=>{ if(tzoom<=1.01||ev.button!==0)return; const tg=ev.target; if(!(tg===vid||tg===vw||(tg&&tg.id==='liveRawEl')))return;
+      const el=(tg&&tg.id==='liveRawEl')?tg:vid; const W=el.offsetWidth||vw.clientWidth||1, H=el.offsetHeight||vw.clientHeight||1;
+      const x0=ev.clientX, y0=ev.clientY, f0=tzF.slice(); let moved=false; _tzDragged=false; const cl=v=>Math.max(0,Math.min(1,v));
+      const mv=e=>{ const dx=e.clientX-x0, dy=e.clientY-y0; if(!moved&&Math.hypot(dx,dy)<3)return; moved=true; _tzDragged=true; vw.style.cursor='grabbing';
+        tzF=[cl(f0[0]-dx/((tzoom-1)*W)), cl(f0[1]-dy/((tzoom-1)*H))]; applyTZ(); };
+      const up=()=>{ document.removeEventListener('mousemove',mv); document.removeEventListener('mouseup',up); if(tzoom>1.01)vw.style.cursor='grab'; setTimeout(()=>{ _tzDragged=false; },0); };
+      document.addEventListener('mousemove',mv); document.addEventListener('mouseup',up); ev.preventDefault(); });
+    vw.addEventListener('click',ev=>{ if(_tzDragged){ ev.stopPropagation(); ev.preventDefault(); _tzDragged=false; } },true); }
   const fu=$('tFull'); if(fu)fu.onclick=()=>{ const el=$('vidwrap'); try{ if(!document.fullscreenElement)el.requestFullscreen&&el.requestFullscreen(); else document.exitFullscreen&&document.exitFullscreen(); }catch(e){} };
   const sk=$('tagSeek'); if(sk){ const at=ev=>{ const r=sk.getBoundingClientRect(),f=Math.max(0,Math.min(1,(ev.clientX-r.left)/r.width)); try{vid.currentTime=f*(dur()||0);}catch(e){} };
     sk.addEventListener('mousedown',ev=>{ at(ev); const mv=e=>at(e),up=()=>{document.removeEventListener('mousemove',mv);document.removeEventListener('mouseup',up);}; document.addEventListener('mousemove',mv);document.addEventListener('mouseup',up); ev.preventDefault(); }); }
@@ -13259,7 +13272,7 @@ async function montNeedsReconnect(){ const ids=montReferencedIds(); if(!ids.leng
   try{ if(window.matchlyzVideoRef && project && project.videoPath){ const ex=await window.matchlyzVideoRef.exists(project.videoPath); if(ex)return false; } }catch(e){}
   for(const id of ids){ try{ const r=await dbGet('blobs',id); const h=r&&r.handle; if(!h)continue; const p=await h.queryPermission({mode:'read'}); if(p!=='granted')return true; }catch(e){ return true; } }
   return false; }
-async function montReconnectVideos(){ const ids=montReferencedIds();
+async function montReconnectVideos(opt){ const ids=montReferencedIds(); const _noPick=!!(opt&&opt.noPick);   // s81b
   let ok=0,ko=0,_mainLoaded=false;
   for(const id of ids){ try{ const r=await dbGet('blobs',id); const h=r&&r.handle; if(!h){ ko++; continue; } let p=await h.queryPermission({mode:'read'}); if(p!=='granted'){ try{ p=await h.requestPermission({mode:'read'}); }catch(e){} } if(p==='granted')ok++; else ko++; }catch(e){ ko++; } }
   try{ mAssetsDirty=true; mAssets=null; }catch(e){}
@@ -13269,7 +13282,7 @@ async function montReconnectVideos(){ const ids=montReferencedIds();
   // 2) FICHIER DÉPLACÉ/RENOMMÉ (le handle pointe l'ancien emplacement) : on propose de RE-CHOISIR le fichier,
   //    comme côté Tag. On met à jour le CHEMIN disque -> le moteur (montage + suivi) lit directement le nouveau
   //    fichier, et l'aperçu se recharge. Marche aussi pour un DIRECT (fichier unique déplacé sur le disque).
-  if(!_mainLoaded && window.matchlyzVideoRef){
+  if(!_mainLoaded && window.matchlyzVideoRef && !_noPick){
     let r=null; try{ r=await window.matchlyzVideoRef.pick(); }catch(e){}
     if(r&&r.path){ project.videoPath=r.path; if(r.name)project.videoName=r.name; if(r.size)project.videoSize=r.size; project.videoBlobId=null; try{ save(); }catch(e){}
       try{ await mlzConvertPath(r.path); }catch(e){}
@@ -13280,7 +13293,7 @@ async function montReconnectVideos(){ const ids=montReferencedIds();
   try{ renderMediaLib(); renderClipsLib(); renderMTL(); drawStaticAt(mPlayT); }catch(e){}
   try{ await montUpdateReconnectBtn(); }catch(e){}
   if(_mainLoaded||ok){ mstat('Vidéo reconnectée. Aperçu et export prêts.'); }
-  else { mstat('Reconnexion annulée ou impossible — vérifie que le fichier existe.'); }
+  else if(!_noPick){ mstat('Reconnexion annulée ou impossible — vérifie que le fichier existe.'); }
   return _mainLoaded||ok>0; }
 // ===== CHARGEMENT AUTO de la vidéo du match dans le montage (sans passer par l'onglet Tag) =====
 // On charge l'élément <video> principal depuis TOUT ce qu'on connaît : blob copié, lien disque déjà autorisé,
@@ -13310,7 +13323,7 @@ function _armMontageVideoAutoLoad(){ if(window._mVidArmed)return; window._mVidAr
   const h=async()=>{ try{ if(vid&&vid.videoWidth){ cleanup(); return; } }catch(e){}
     // IMPORTANT : si on a quitté le montage (retour au Tag/Direct…), on NE touche PAS à la vidéo partagée — on se désarme.
     try{ const mv=document.getElementById('montage'); if(!mv||mv.classList.contains('hidden')){ cleanup(); return; } }catch(e){}
-    try{ await montReconnectVideos(); }catch(e){}
+    try{ await montReconnectVideos({noPick:true}); }catch(e){}   // s81b : jamais de fenêtre « Choisir la vidéo » ici
     const ok=await ensureMontageMatchVideo();
     if(ok){ cleanup(); try{ mAssetsDirty=true; mAssets=null; await prepareAssets(project.timeline.clips).then(a=>{mAssets=a;mAssetsDirty=false;}); drawStaticAt(mPlayT||0); }catch(e){} } };
   document.addEventListener('pointerdown',h,true); document.addEventListener('keydown',h,true); }
@@ -14688,7 +14701,65 @@ async function transcode(blob,ext){ if(!blob||!blob.size) throw new Error('rendu
   try{ ff.deleteFile('in.webm'); ff.deleteFile(out); }catch(e){}
   return new Blob([data.buffer],{type: ext==='mov'?'video/quicktime':'video/mp4'}); }
 async function _mlzFailAlert(m){ let up=true; try{ if(typeof _mlzEngineUp==='function')up=await _mlzEngineUp(); }catch(e){} alert(up?m:_mlzEngineDownMsg()); }
+// s81 : un rendu serveur n'est JAMAIS rechargé en mémoire. _recRef = simple vérification que le fichier existe.
+// Copie de l'export gardée par le moteur : supprimée dès qu'on ferme l'aperçu, sinon au prochain export
+// (liste mémorisée -> même après redémarrage). Jamais les vidéos du Direct : seulement les exports listés ici.
+function _recPend(){ try{ return JSON.parse(localStorage.getItem('mlz_recPending')||'[]')||[]; }catch(e){ return []; } }
+function _recPendSet(l){ try{ localStorage.setItem('mlz_recPending',JSON.stringify(l.slice(-50))); }catch(e){} }
+function _recDrop(name){ if(!name)return; try{ const fd=new FormData(); fd.append('name',name); fetch(AI_BASE+'/rec_drop',{method:'POST',body:fd}).then(()=>{ _recPendSet(_recPend().filter(x=>x!==name)); }).catch(()=>{}); }catch(e){} }
+async function _recRef(url){ const name=String(url||'').split('?')[0].split('/').pop(); if(!name)return null;
+  try{ _recPend().filter(x=>x!==name).forEach(_recDrop); const l=_recPend(); if(!l.includes(name)){ l.push(name); _recPendSet(l); } }catch(e){}
+  for(let a=0;a<8;a++){ try{ const r=await fetch(AI_BASE+'/rec_info?name='+encodeURIComponent(name),{cache:'no-store'});
+      if(r.ok){ const j=await r.json().catch(()=>null); if(j&&j.ok&&j.size>0)return {_srv:url,name,size:j.size}; }
+      else if(r.status===404||r.status===405)return {_srv:url,name,size:1}; }catch(e){}
+    try{ mstat('Récupération du fichier… (essai '+(a+1)+'/8)'); }catch(e){} await new Promise(r=>setTimeout(r,1500)); }
+  return {_srv:url,name,size:1}; }
+function _recExt(ref,ext){ const m=/\.(mp4|mov|webm)$/i.exec(ref&&ref.name||''); return m?m[1].toLowerCase():ext; }
+// Écrit le rendu sur le disque. ask=true : fenêtre « Enregistrer sous » puis écriture en flux (jamais tout en mémoire).
+// Annulé ou impossible -> le moteur le copie lui-même dans Téléchargements. Renvoie {where:'picker'|'downloads'|'link', path}.
+async function _recSave(ref,fname,ext,ask){
+  let h=null;
+  if(ask && window.showSaveFilePicker){ try{ const acc=(ext==='mov')?{'video/quicktime':['.mov']}:(ext==='webm'?{'video/webm':['.webm']}:{'video/mp4':['.mp4']});
+      h=await window.showSaveFilePicker({suggestedName:fname,types:[{description:'Vidéo',accept:acc}]}); }catch(e){ h=null; } }
+  if(h){ for(let a=0;a<3;a++){ try{ const r=await fetch(AI_BASE+ref._srv,{cache:'no-store'}); if(!r.ok||!r.body)throw new Error('http '+r.status);
+        const tot=+(r.headers.get('content-length')||ref.size||0); let got=0, lastT=0;
+        const cnt=new TransformStream({transform(ch,ctl){ got+=ch.byteLength; const t=Date.now(); if(t-lastT>400){ lastT=t; try{ mstat('💾 Enregistrement… '+(tot>1?Math.round(got/tot*100)+' %':Math.round(got/1048576)+' Mo')); }catch(e){} } ctl.enqueue(ch); }});
+        let prev=''; try{ prev=($('mstatus')||{}).textContent||''; }catch(e){}
+        const w=await h.createWritable(); await r.body.pipeThrough(cnt).pipeTo(w);
+        if(tot>1 && got<tot)throw new Error('incomplet '+got+'/'+tot);
+        try{ mstat((prev&&!/^💾/.test(prev))?prev:'✅ Vidéo enregistrée.'); }catch(e){}
+        return {where:'picker'}; }catch(e){ try{ console.warn('s81 écriture en flux, essai '+(a+1),e); }catch(_){} await new Promise(r=>setTimeout(r,1000)); } } }
+  try{ const fd=new FormData(); fd.append('name',ref.name); fd.append('fname',fname); const r=await fetch(AI_BASE+'/rec_save',{method:'POST',body:fd}); const j=await r.json().catch(()=>null);
+    if(j&&j.ok&&j.path)return {where:'downloads',path:j.path}; }catch(e){}
+  try{ const dl=document.createElement('a'); dl.href=AI_BASE+ref._srv; dl.download=fname; document.body.appendChild(dl); dl.click(); dl.remove(); }catch(e){}
+  return {where:'link'}; }
+function _recRevealBtn(path){ const b=document.createElement('button'); b.className='btn sm'; b.textContent='📂 Afficher le fichier';
+  b.onclick=()=>{ const fd=new FormData(); fd.append('path',path); fetch(AI_BASE+'/rec_reveal',{method:'POST',body:fd}).catch(()=>{}); }; return b; }
+async function _offerDownloadSrv(ref,ext){ ext=_recExt(ref,ext);
+  const fname=((window._renderName||(window.project&&project.name)||(typeof project!=='undefined'&&project&&project.name)||'montage').replace(/\s+/g,'_'))+'_'+new Date().toISOString().slice(0,10)+'.'+ext;
+  const single=!!window._renderSingle, choose=!!window._renderChooseFolder; const url=AI_BASE+ref._srv;
+  if(single){ try{renderProgHide();}catch(e){}
+    const res=await _recSave(ref,fname,ext,choose);
+    try{ showRenderResult(url,fname,ext,res.where==='picker',null); }catch(e){}
+    try{ if(res.path){ const rr=document.querySelector('#renderRes .btn.acc'); if(rr&&rr.parentNode)rr.parentNode.appendChild(_recRevealBtn(res.path)); } }catch(e){}
+    try{ const x=document.querySelector('#renderRes #rrX'); if(x)x.addEventListener('click',()=>_recDrop(ref.name)); }catch(e){}
+    return res; }
+  const res=await _recSave(ref,fname,ext,true);
+  const box=document.createElement('div'); box.style.cssText='position:relative;margin-top:8px;padding:9px 11px;background:#12141a;border:1px solid var(--line);border-radius:10px;max-width:440px';
+  const head=document.createElement('div'); head.style.cssText='display:flex;align-items:center;gap:8px;margin-bottom:7px';
+  const ttl=document.createElement('b'); ttl.textContent=(res.where==='link')?('✅ Rendu '+ext.toUpperCase()+' prêt'):('✅ Rendu '+ext.toUpperCase()+' enregistré'); ttl.style.cssText='font-size:12px;flex:1';
+  const v=document.createElement('video');
+  const closeBtn=document.createElement('button'); closeBtn.className='btn sm'; closeBtn.textContent='✕ Fermer l\'aperçu'; closeBtn.title='Revenir au montage';
+  closeBtn.onclick=()=>{ try{v.pause(); v.removeAttribute('src'); v.load();}catch(e){} $('mdl').innerHTML=''; _recDrop(ref.name); };
+  head.appendChild(ttl); head.appendChild(closeBtn); box.appendChild(head);
+  if(res.path){ const p=document.createElement('div'); p.style.cssText='font-size:11px;color:#9fb0bb;margin-bottom:7px;word-break:break-all'; p.textContent='Dans Téléchargements : '+res.path.split(/[\\/]/).pop(); box.appendChild(p); }
+  const row=document.createElement('div'); row.style.cssText='display:flex;gap:6px;flex-wrap:wrap;margin-bottom:7px';
+  const link=document.createElement('a'); link.href=url; link.download=fname; link.className='btn acc'; link.textContent=(res.where==='link')?'⬇ Télécharger':'⬇ Re-télécharger'; link.style.cssText='display:inline-block';
+  row.appendChild(link); if(res.path)row.appendChild(_recRevealBtn(res.path)); box.appendChild(row);
+  v.src=url; v.controls=true; v.preload='metadata'; v.style.cssText='max-width:100%;max-height:28vh;border-radius:8px;display:block;'; box.appendChild(v);
+  $('mdl').innerHTML=''; $('mdl').appendChild(box); return res; }
 async function offerDownload(blob,ext){
+  if(blob && blob._srv)return _offerDownloadSrv(blob,ext);
   if(ext==='webm'){ try{ const h=new Uint8Array(await blob.slice(4,8).arrayBuffer()); if(h[0]===0x66&&h[1]===0x74&&h[2]===0x79&&h[3]===0x70)ext='mp4'; }catch(e){} }   // s75
   const fname=((window._renderName||project.name||'montage').replace(/\s+/g,'_'))+'_'+new Date().toISOString().slice(0,10)+'.'+ext;
   // RENDU D'UN CLIP (depuis l'onglet Tag/Actions) : progression + résultat visibles PARTOUT, et si « Choisir le
@@ -14935,7 +15006,7 @@ async function exportMontageServer(){
     mstat('Assemblage final (ffmpeg)…'); let url=null,err='';
     try{ const fd=new FormData(); fd.append('sid',sid); fd.append('fps',String(FPS)); fd.append('fmt',outExt); const r=await fetch(AI_BASE+'/render_finish',{method:'POST',body:fd}); const j=await r.json(); if(j&&j.ok&&j.url)url=j.url; else err=(j&&j.error)||('http '+r.status); }catch(e){ err=(e&&e.message)||String(e); }
     if(url){ let blob=null,ferr='';
-      for(let a=0;a<4 && !blob;a++){ try{ const vb=await fetch(AI_BASE+url,{cache:'no-store'}); if(vb.ok){ blob=await vb.blob(); } else { ferr='http '+vb.status; } }catch(e){ ferr=(e&&e.message)||String(e); } if(!blob){ mstat('Récupération du fichier… (essai '+(a+1)+'/4)'); await new Promise(r=>setTimeout(r,1200)); } }
+      blob=await _recRef(url); if(!blob)ferr='fichier introuvable';   // s81 : pas de chargement en mémoire
       if(blob&&blob.size){ offerDownload(blob,outExt); mstat('✅ '+outExt.toUpperCase()+' téléchargé — rendu serveur ('+nFrames+' images).'); }
       else { mstat('❌ '+ferr); alert('La vidéo est bien assemblée sur le serveur, mais le téléchargement a échoué ('+ferr+').\n\nElle est en sécurité ici :\n'+AI_BASE+url+'\n\nOuvre ce lien dans un onglet pour la récupérer, ou réessaie « Générer ».'); } }
     else { mstat('❌ Assemblage échoué.'); _mlzFailAlert('L\'assemblage a échoué côté serveur :\n'+err); }
@@ -15068,7 +15139,7 @@ async function exportMontageTurbo(sid,clips,total,nFrames,FPS,RW,RH,vkey,mediaVk
   }catch(e){ return false; }
   if(!url)return false;
   let blob=null;
-  for(let a=0;a<4 && !blob;a++){ try{ const vb=await fetch(AI_BASE+url,{cache:'no-store'}); if(vb.ok)blob=await vb.blob(); }catch(e){} if(!blob){ mstat('Récupération du fichier turbo… (essai '+(a+1)+'/4)'); await new Promise(r=>setTimeout(r,900)); } }
+  blob=await _recRef(url);   // s81
   if(!blob||!blob.size)return false;
   offerDownload(blob,outExt);
   const dt=((performance.now()-(window._turboT0||performance.now()))/1000).toFixed(1);
@@ -15337,7 +15408,7 @@ async function exportMontageNative(){
         if(jg&&jg.ok&&jg.url){
           window._srvVer=jg.sv||null; window._encUsed=jg.enc||null; window._wmUsed=jg.wm||null; window._wmErr=jg.wmerr||null;
           const _tSeg=performance.now()-_ts; let blob=null, ferr=''; try{ _gp.set(98,'Récupération du fichier…'); }catch(e){}
-          for(let a=0;a<4 && !blob;a++){ try{ const vb=await fetch(AI_BASE+jg.url,{cache:'no-store'}); if(vb.ok)blob=await vb.blob(); else ferr='http '+vb.status; }catch(e){ ferr=(e&&e.message)||String(e); } if(!blob){ mstat('Récupération du fichier… (essai '+(a+1)+'/4)'); await new Promise(r=>setTimeout(r,1000)); } }
+          blob=await _recRef(jg.url); if(!blob)ferr='fichier introuvable';   // s81
           if(blob&&blob.size){ offerDownload(blob,outExt);
             const dt=((performance.now()-t0perf)/1000).toFixed(1); const _P=window._perfP1||{};
             const _wm=(window._wmUsed==='on')?' · logo ✓':(window._wmUsed==='none'?' · logo ✗':'');
@@ -15411,7 +15482,7 @@ async function exportMontageNative(){
     try{ const fd=new FormData(); fd.append('sid',sid); fd.append('fps',String(FPS)); fd.append('fmt',outExt); fd.append('nframes',String(nFrames)); const r=await fetch(AI_BASE+'/render_finish',{method:'POST',body:fd}); const j=await r.json(); if(j&&j.ok&&j.url){ url=j.url; window._srvVer=j.sv||null; window._encUsed=j.enc||null; window._wmUsed=j.wm||null; window._wmErr=j.wmerr||null; } else err=(j&&j.error)||('http '+r.status); }catch(e){ err=(e&&e.message)||String(e); }
     try{ window._perfP4=Math.round(performance.now()-_t4); }catch(e){} try{ _gp.stopCreep(); _gp.set(98,'Récupération du fichier…'); }catch(e){}
     if(url){ let blob=null,ferr='';
-      for(let a=0;a<4 && !blob;a++){ try{ const vb=await fetch(AI_BASE+url,{cache:'no-store'}); if(vb.ok)blob=await vb.blob(); else ferr='http '+vb.status; }catch(e){ ferr=(e&&e.message)||String(e); } if(!blob){ mstat('Récupération du fichier… (essai '+(a+1)+'/4)'); await new Promise(r=>setTimeout(r,1000)); } }
+      blob=await _recRef(url); if(!blob)ferr='fichier introuvable';   // s81
       if(blob&&blob.size){ offerDownload(blob,outExt); const dt=((performance.now()-t0perf)/1000).toFixed(1); try{ _gp.done('✅ Vidéo prête — générée en '+dt+' s'); }catch(e){}
         let diag=''; try{ const D=window._mmDiag; if(D){ if(D.shorts&&D.shorts.length)diag=' ⚠ '+D.shorts.length+' segment(s) incomplets (ex. img '+D.shorts[0].i0+' @t='+D.shorts[0].ts0+'s : '+D.shorts[0].got+'/'+D.shorts[0].count+' · source '+(D.dur||'?')+'s) — recopie-moi ce message'; else diag=' · match '+(D.made||0)+'/'+(D.want||0)+' img (source '+(D.dur||'?')+'s)'; } }catch(e){}
         const _wm2=(window._wmUsed==='on')?' · logo ✓':(window._wmUsed==='fail'?(' · logo ✗ : '+((window._wmErr||'')||'voir moteur')):(window._wmUsed==='none'?' · logo ✗ (non reçu)':''));
