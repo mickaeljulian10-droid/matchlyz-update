@@ -21,6 +21,262 @@ if _IS_WIN:
     # torch + autres bibliothèques peuvent charger 2 fois OpenMP sous Windows -> abandon brutal du moteur.
     os.environ.setdefault("KMP_DUPLICATE_LIB_OK", "TRUE")
 
+# ===================== s99 : RÉPARATION AU DÉMARRAGE (Windows) =====================
+# Un composant du moteur (numpy, cv2, fastapi…) peut être abîmé : installation coupée, fichier remplacé pendant
+# que le moteur tournait… Avant s99, le moteur s'arrêtait aussitôt et l'app affichait « Le moteur n'a pas pu
+# démarrer » pour toujours. Maintenant : 1) on contrôle ces composants ; 2) s'il y en a un d'abîmé, on le note et
+# on s'arrête (l'app relance le moteur) ; 3) au redémarrage, AVANT de rien charger (fichiers non verrouillés),
+# on affiche une page d'attente, on remplace le composant, puis le moteur démarre normalement.
+_RP_ACTIF = _IS_WIN or os.environ.get("MLZ_TEST_REPARATION") == "1"
+_RP_DIR = Path(__file__).resolve().parent
+_RP_MK = _RP_DIR / ".mlz_reparation.json"
+_RP_PORT = 8000
+_RP_NUMPY = "numpy>=2.0,<2.6"      # OpenVINO refuse numpy 2.6 (sorti le 28/12/2026)
+_RP_KW = {"creationflags": getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000)} if _IS_WIN else {}
+_RP_ETAT = {"etape": "verif", "echec": "", "detail": ""}
+_RP_CLIC = threading.Event()
+_RP_TESTS = {
+    "numpy": "import numpy as n\nassert abs(float(n.linalg.inv(n.eye(3)).sum()) - 3.0) < 1e-6",
+    "cv2": "import numpy as n, cv2\ncv2.cvtColor(n.zeros((4, 4, 3), 'uint8'), cv2.COLOR_BGR2GRAY)",
+    "web": "import fastapi, uvicorn\nfrom fastapi.responses import HTMLResponse\ntry:\n import python_multipart\nexcept ImportError:\n import multipart",
+}
+_RP_PAGE = """<!doctype html><html><head><meta charset="utf-8"><title>MatchLyz</title><style>
+*{box-sizing:border-box}body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:#0b0f0e;color:#eaf3ef;font-family:Montserrat,'Segoe UI',Arial,sans-serif}
+.c{width:min(560px,88vw)}.l{font-size:26px;font-weight:800;letter-spacing:1px}.l b{color:#14F09A}
+h1{font-size:28px;line-height:1.2;margin:34px 0 12px}p{font-size:16px;line-height:1.55;margin:0 0 14px;color:#b9cbc3}
+.b{height:6px;border-radius:3px;background:#1b2622;overflow:hidden;margin:26px 0 12px}.b i{display:block;width:35%;height:100%;border-radius:3px;background:#14F09A;animation:g 1.4s ease-in-out infinite}
+@keyframes g{0%{margin-left:-35%}100%{margin-left:100%}}#e{color:#eaf3ef;font-size:15px}
+#d{display:none;margin:18px 0;padding:12px 14px;border-radius:10px;background:#141c19;font:12px/1.5 Consolas,Menlo,monospace;color:#b9cbc3;white-space:pre-wrap;word-break:break-word;max-height:170px;overflow:auto}
+button{display:none;padding:13px 22px;border:0;border-radius:10px;background:#14F09A;color:#06100c;font:700 15px Montserrat,'Segoe UI',Arial,sans-serif;cursor:pointer}
+</style></head><body><div class="c"><div class="l">MATCH<b>LYZ</b></div><h1 id="t"></h1><p id="p"></p><div class="b" id="b"><i></i></div><p id="e"></p><div id="d"></div><button id="r"></button></div><script>
+var L=(navigator.language||'fr').slice(0,2),T={
+fr:{t:"MatchLyz se remet en état",p:"Un élément de l'app est abîmé. MatchLyz le remplace tout seul : compte quelques minutes. Laisse l'app ouverte et l'ordinateur allumé.",
+ verif:"Vérification…",telecharge:"Téléchargement de l'élément…",installe:"Mise en place…",outils:"Installation des outils d'analyse (plus long)…",demarre:"C'est réparé, MatchLyz démarre…",
+ net:"Pas de connexion internet. MatchLyz reprendra tout seul dès qu'elle revient.",ft:"MatchLyz n'arrive pas à démarrer",fp:"La réparation automatique n'a pas suffi. Fais une photo de cet écran et envoie-la à MatchLyz.",r:"Réessayer"},
+en:{t:"MatchLyz is repairing itself",p:"Part of the app is damaged. MatchLyz is replacing it on its own: allow a few minutes. Keep the app open and the computer on.",
+ verif:"Checking…",telecharge:"Downloading the part…",installe:"Putting it in place…",outils:"Installing the analysis tools (takes longer)…",demarre:"Repaired, MatchLyz is starting…",
+ net:"No internet connection. MatchLyz will carry on by itself as soon as it is back.",ft:"MatchLyz cannot start",fp:"The automatic repair was not enough. Take a photo of this screen and send it to MatchLyz.",r:"Try again"},
+es:{t:"MatchLyz se está reparando",p:"Un elemento de la app está dañado. MatchLyz lo reemplaza solo: tarda unos minutos. Deja la app abierta y el ordenador encendido.",
+ verif:"Comprobando…",telecharge:"Descargando el elemento…",installe:"Instalando…",outils:"Instalando las herramientas de análisis (tarda más)…",demarre:"Reparado, MatchLyz se inicia…",
+ net:"Sin conexión a internet. MatchLyz seguirá solo en cuanto vuelva.",ft:"MatchLyz no consigue iniciarse",fp:"La reparación automática no ha bastado. Haz una foto de esta pantalla y envíala a MatchLyz.",r:"Reintentar"}};
+var X=T[L]||T.fr;function $(i){return document.getElementById(i)}
+function voir(s){var k=s.echec==='erreur';$('t').textContent=k?X.ft:X.t;$('p').textContent=k?X.fp:X.p;$('b').style.display=k?'none':'block';
+ $('e').textContent=k?'':(s.echec==='net'?X.net:(X[s.etape]||''));$('d').style.display=k?'block':'none';$('d').textContent=s.detail||'';$('r').style.display=k?'inline-block':'none';}
+$('r').textContent=X.r;$('r').onclick=function(){fetch('/reparation/relancer',{method:'POST'}).catch(function(){});voir({etape:'verif'});};
+voir({etape:'verif'});
+setInterval(function(){fetch('/alive',{cache:'no-store'}).then(function(r){if(r.status===200){location.reload();return;}return fetch('/reparation/etat',{cache:'no-store'}).then(function(q){return q.json()}).then(voir);}).catch(function(){});},1500);
+</script></body></html>"""
+
+def _rp_lire():
+    try:
+        d = json.loads(_RP_MK.read_text(encoding="utf-8"))
+        return d if isinstance(d, dict) else {}
+    except Exception:
+        return {}
+
+def _rp_ecrire(d):
+    try: _RP_MK.write_text(json.dumps(d), encoding="utf-8")
+    except Exception as e: print("réparation : note impossible :", e, flush=True)
+
+def _rp_log(msg):
+    """Journal à part : matchlyz_run.log est vidé par l'app à chaque lancement."""
+    print("[réparation]", msg, flush=True)
+    try:
+        f = _RP_DIR / "mlz_reparation.log"
+        if f.exists() and f.stat().st_size > 300000: f.unlink()
+        with open(f, "a", encoding="utf-8") as h:
+            h.write(time.strftime("%Y-%m-%d %H:%M:%S ") + str(msg) + "\n")
+    except Exception:
+        pass
+
+def _rp_controle():
+    """Contrôle dans CE processus : ces composants sont chargés de toute façon, donc aucun temps perdu."""
+    for _n in ("numpy", "cv2", "web"):
+        exec(_RP_TESTS[_n], {})
+
+def _rp_tester(nom):
+    """Contrôle dans un processus à part -> (ok, erreur)."""
+    try:
+        r = subprocess.run([_sys0.executable, "-c", _RP_TESTS[nom]], capture_output=True, timeout=300, cwd=str(_RP_DIR), **_RP_KW)
+        if r.returncode == 0: return True, ""
+        t = (r.stderr or b"").decode("utf-8", "replace").strip()
+        return False, "%s : %s (code %s)" % (nom, t[-700:], r.returncode)
+    except Exception as e:
+        return False, "%s : %s" % (nom, e)
+
+def _rp_pip(args, delai=2400):
+    try:
+        r = subprocess.run([_sys0.executable, "-m", "pip"] + args[:1] + ["--disable-pip-version-check", "--no-cache-dir", "--no-input", "-q"] + args[1:],
+                           capture_output=True, timeout=delai, cwd=str(_RP_DIR), **_RP_KW)
+        t = ((r.stderr or b"") + b"\n" + (r.stdout or b"")).decode("utf-8", "replace").strip()
+        _rp_log("pip %s -> %s %s" % (" ".join(args), r.returncode, t[-500:] if r.returncode else ""))
+        return r.returncode == 0, t[-700:]
+    except Exception as e:
+        _rp_log("pip %s -> %s" % (" ".join(args), e))
+        return False, str(e)
+
+def _rp_internet():
+    """Simple prise de contact (pas de certificat à vérifier : pip s'en charge)."""
+    try:
+        import urllib.request as _u
+        if _u.getproxies().get("https"): return True      # réseau avec proxy : on laisse pip essayer
+    except Exception: pass
+    import socket as _so
+    for h in ("pypi.org", "files.pythonhosted.org"):
+        try:
+            _so.create_connection((h, 443), 12).close(); return True
+        except Exception as e:
+            _rp_log("internet (%s) : %s" % (h, e))
+    return False
+
+def _rp_paquets():
+    """Dossier des composants, UNIQUEMENT s'il appartient au Python installé par MatchLyz (sinon None)."""
+    try:
+        import sysconfig
+        p = Path(sysconfig.get_paths()["purelib"])
+        m = _RP_DIR / "miniforge"
+        for a in p.parents:
+            if a.exists() and m.exists() and os.path.samefile(str(a), str(m)): return p
+    except Exception as e:
+        _rp_log("dossier des composants : %s" % e)
+    return None
+
+def _rp_retirer(motifs):
+    """Retire un composant abîmé (le remplaçant est déjà téléchargé)."""
+    site = _rp_paquets()
+    if site is None: return
+    for m in motifs:
+        for p in list(site.glob(m)):
+            for _i in range(4):
+                try:
+                    if p.is_dir(): shutil.rmtree(p)
+                    elif p.exists(): p.unlink()
+                    break
+                except Exception as e:
+                    if _i == 3: raise RuntimeError("impossible de retirer %s : %s" % (p.name, e))
+                    time.sleep(3)
+
+def _rp_remplacer(spec, motifs):
+    """Télécharge D'ABORD, retire l'abîmé ENSUITE, installe depuis le disque : une coupure internet n'aggrave rien."""
+    w = _RP_DIR / ".mlz_pieces"
+    shutil.rmtree(w, ignore_errors=True)
+    _RP_ETAT["etape"] = "telecharge"
+    ok, err = _rp_pip(["download", "--no-deps", "--only-binary=:all:", "-d", str(w), spec])
+    if not ok: return False, err
+    _RP_ETAT["etape"] = "installe"
+    _rp_retirer(motifs)
+    pieces = [str(x) for x in w.glob("*.whl")]
+    ok, err = _rp_pip(["install", "--no-deps", "--no-index", "--force-reinstall"] + pieces)
+    shutil.rmtree(w, ignore_errors=True)
+    return ok, err
+
+def _rp_cycle():
+    """Une tentative complète -> ('', '') si tout est bon, sinon ('net' | 'erreur', détail)."""
+    import importlib.util as _iu
+    _RP_ETAT.update(etape="verif", echec="", detail="")
+    def _absent(m):
+        try: return _iu.find_spec(m) is None
+        except Exception: return True
+    absents = [m for m in ("fastapi", "uvicorn", "numpy", "cv2", "ultralytics", "torch") if _absent(m)]
+    etats = {n: _rp_tester(n) for n in ("numpy", "cv2", "web")}
+    if not absents and all(v[0] for v in etats.values()): return "", ""
+    _rp_log("absents=%s ; abîmés=%s" % (absents, [v[1] for v in etats.values() if not v[0]]))
+    if not _rp_internet(): return "net", ""
+    dernier = ""
+    if len(absents) >= 2:      # l'installation de départ n'est pas allée au bout -> on la termine
+        _RP_ETAT["etape"] = "outils"
+        req = []
+        for f in ("requirements-win.txt", "requirements.txt"):
+            try:
+                req = [l.strip() for l in (_RP_DIR / f).read_text(encoding="utf-8").splitlines()
+                       if l.strip() and not l.strip().startswith("#") and "coremltools" not in l.lower()]
+            except Exception: req = []
+            if req: break
+        if req:
+            ok, dernier = _rp_pip(["install"] + req + [_RP_NUMPY], 5400)
+            if not ok: ok, dernier = _rp_pip(["install"] + req, 5400)
+    if not _rp_tester("numpy")[0]:
+        ok, dernier = _rp_remplacer(_RP_NUMPY, ["numpy", "numpy.libs", "numpy-*.dist-info"])
+        if not ok: ok, dernier = _rp_remplacer("numpy>=2.0", ["numpy", "numpy.libs", "numpy-*.dist-info"])
+    if not _rp_tester("cv2")[0]:
+        spec = "opencv-contrib-python"
+        try:
+            from importlib.metadata import version as _v
+            spec += "==" + _v("opencv-contrib-python")
+        except Exception: pass
+        ok, dernier = _rp_remplacer(spec, ["cv2", "opencv_contrib_python-*.dist-info"])
+        if not ok: ok, dernier = _rp_remplacer("opencv-contrib-python", ["cv2", "opencv_contrib_python-*.dist-info"])
+    if not _rp_tester("web")[0]:
+        _RP_ETAT["etape"] = "installe"
+        ok, dernier = _rp_pip(["install", "--force-reinstall", "fastapi", "uvicorn", "python-multipart"])
+    restes = [e for ok, e in (_rp_tester(n) for n in ("numpy", "cv2", "web")) if not ok]
+    if restes:
+        if not _rp_internet(): return "net", ""
+        return "erreur", "\n".join(restes + ([dernier] if dernier else []))[-1800:]
+    return "", ""
+
+def _rp_serveur():
+    """Petite page d'attente sur le port du moteur (bibliothèque standard seulement)."""
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+    class _H(BaseHTTPRequestHandler):
+        def _rep(self, code, corps, typ):
+            b = corps.encode("utf-8")
+            self.send_response(code); self.send_header("Content-Type", typ + "; charset=utf-8")
+            self.send_header("Content-Length", str(len(b))); self.send_header("Cache-Control", "no-store")
+            self.end_headers(); self.wfile.write(b)
+        def do_GET(self):
+            p = self.path.split("?")[0]
+            if p == "/alive": return self._rep(503, "{}", "application/json")
+            if p == "/reparation/etat": return self._rep(200, json.dumps(_RP_ETAT), "application/json")
+            self._rep(200, _RP_PAGE, "text/html")
+        def do_POST(self):
+            if self.path == "/reparation/relancer": _RP_CLIC.set(); return self._rep(200, "{}", "application/json")
+            self._rep(503, "{}", "application/json")
+        def log_message(self, *a): pass
+    class _S(ThreadingHTTPServer):
+        allow_reuse_address = not _IS_WIN
+        daemon_threads = True
+    for _i in range(20):
+        try:
+            srv = _S(("127.0.0.1", _RP_PORT), _H); break
+        except OSError as e:
+            if _i == 19: _rp_log("page d'attente impossible : %s" % e); return None
+            time.sleep(1)
+    threading.Thread(target=srv.serve_forever, kwargs={"poll_interval": 0.2}, daemon=True).start()
+    return srv
+
+def _rp_reparer(mk):
+    srv = _rp_serveur()
+    recents = [t for t in mk.get("essais", []) if time.time() - t < 86400]
+    if len(recents) >= 3:      # déjà réparé 3 fois en 24 h sans succès -> on montre l'erreur au lieu de tourner en rond
+        _RP_ETAT.update(echec="erreur", detail=str(mk.get("erreur", ""))[-1800:])
+        _RP_CLIC.wait(); _RP_CLIC.clear(); recents = []
+    while True:
+        try: echec, detail = _rp_cycle()
+        except Exception as e: echec, detail = "erreur", "%s\n%s" % (e, traceback.format_exc()[-900:])
+        if not echec: break
+        _rp_log("échec (%s) %s" % (echec, detail))
+        _RP_ETAT.update(echec=echec, detail=detail)
+        _RP_CLIC.wait(15 if echec == "net" else None); _RP_CLIC.clear()
+    _RP_ETAT.update(etape="demarre", echec="", detail="")
+    _rp_ecrire({"a_faire": False, "essais": recents + [time.time()], "erreur": mk.get("erreur", "")})
+    _rp_log("réparation terminée, démarrage du moteur")
+    if srv is not None:
+        time.sleep(1.6); srv.shutdown(); srv.server_close()
+    import importlib as _il; _il.invalidate_caches()
+
+if __name__ == "__main__" and _RP_ACTIF:
+    _rp_mk = _rp_lire()
+    if _rp_mk.get("a_faire"): _rp_reparer(_rp_mk)
+    try:
+        _rp_controle()
+    except Exception as _rp_e:
+        _rp_mk = _rp_lire()
+        _rp_mk.update(a_faire=True, erreur="%s: %s" % (type(_rp_e).__name__, _rp_e))
+        _rp_ecrire(_rp_mk)
+        _rp_log("composant abîmé -> réparation au prochain démarrage du moteur : " + _rp_mk["erreur"][:700])
+        _sys0.exit(3)          # l'app relance le moteur en 1,5 s ; la réparation se fait avant tout chargement
+
 from fastapi import FastAPI, UploadFile, File, Form
 from fastapi.responses import HTMLResponse, JSONResponse, FileResponse, PlainTextResponse
 from fastapi.middleware.cors import CORSMiddleware
@@ -595,11 +851,43 @@ def _ov_prepare():
             _OV_STATE["msg"] = "échec : %s" % e
             print("Accélération PC (OpenVINO) indisponible :", e, flush=True)
             return False
+def _pip_contraintes():
+    """s99 : fige tous les composants déjà installés -> pip ne peut rien remplacer pendant que le moteur tourne."""
+    from importlib.metadata import distributions
+    vus = {}
+    for d in distributions():
+        try:
+            n, v = str(d.metadata["Name"] or ""), str(d.version or "")
+            k = re.sub(r"[-_.]+", "-", n).lower()
+            if k and k not in vus and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*", n) and re.fullmatch(r"\d+(\.\d+)*((a|b|rc)\d+)?(\.post\d+)?(\.dev\d+)?(\+[A-Za-z0-9.]+)?", v):
+                vus[k] = "%s==%s" % (n, v)
+        except Exception:
+            pass
+    f = BASE / ".mlz_contraintes.txt"
+    f.write_text("\n".join(sorted(vus.values())) + "\n", encoding="utf-8")
+    return str(f)
+
+def _torch_utilisable():
+    """s99 : essai de PyTorch dans un processus À PART. Sur un processeur trop ancien, le charger ferme le moteur
+    d'un coup, sans message : l'essai évite que la préparation automatique arrête l'app 25 s après l'ouverture."""
+    mk = BASE / ".mlz_torch_ok"
+    if mk.exists(): return True
+    try:
+        _kw = {"creationflags": getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000)} if _IS_WIN else {}
+        r = subprocess.run([_sys0.executable, "-c", "import torch; torch.zeros(4).sum().item()"], capture_output=True, timeout=600, **_kw)
+        if r.returncode == 0:
+            try: mk.write_text("1")
+            except Exception: pass
+            return True
+        print("Accélération PC : PyTorch inutilisable sur ce PC (code %s) %s" % (r.returncode, (r.stderr or b"")[-300:]), flush=True)
+    except Exception as e:
+        print("Accélération PC : essai de PyTorch impossible :", e, flush=True)
+    return False
+
 def _ov_bg_prepare():
     """Windows : en arrière-plan, installe OpenVINO (si absent) puis prépare le détecteur accéléré.
     Ne fait RIEN si une carte NVIDIA est utilisée (déjà rapide) ou si c'est déjà prêt."""
     try:
-        time.sleep(25)
         if pick_device() != "cpu" or _ov_ready():
             return
         if not _ov_available():
@@ -616,7 +904,7 @@ def _ov_bg_prepare():
             if _IS_WIN:
                 _kw["creationflags"] = getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000)
             r = subprocess.run([_sys0.executable, "-m", "pip", "install", "--disable-pip-version-check", "-q",
-                                "openvino>=2024.0.0"], capture_output=True, timeout=1800, **_kw)
+                                "--no-deps", "openvino>=2024.0.0", "openvino-telemetry"], capture_output=True, timeout=1800, **_kw)   # s99 : --no-deps = ne touche pas à numpy
             if r.returncode != 0:
                 _OV_STATE["msg"] = "installation OpenVINO échouée"
                 print("Accélération PC : installation OpenVINO échouée :", (r.stderr or b"")[-300:], flush=True)
@@ -1806,7 +2094,7 @@ def _pnl_dml_bg_prepare():
             print("Accélération PC : installation du calcul sur carte graphique (DirectML) en arrière-plan…", flush=True)
             _kw = {"creationflags": getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000)} if _IS_WIN else {}
             r = subprocess.run([_sys0.executable, "-m", "pip", "install", "--disable-pip-version-check", "-q",
-                                "onnxruntime-directml", "onnx", "onnxscript"], capture_output=True, timeout=2400, **_kw)
+                                "-c", _pip_contraintes(), "onnxruntime-directml", "onnx", "onnxscript"], capture_output=True, timeout=2400, **_kw)
             if r.returncode != 0:
                 _PNL_ORT["state"] = "installation échouée"
                 print("Accélération PC : installation DirectML échouée :", (r.stderr or b"")[-300:], flush=True)
@@ -1825,6 +2113,8 @@ def _pnl_dml_bg_prepare():
         _PNL_ORT["state"] = "échec : %s" % e
         print("Accélération PC (calibrage carte graphique) :", e, flush=True)
 def _win_accel_bg():
+    time.sleep(25)            # s99 : laisse l'app s'ouvrir, puis vérifie que PyTorch marche sur ce PC
+    if not _torch_utilisable(): return
     _ov_bg_prepare()          # suivi joueurs (OpenVINO)
     _pnl_dml_bg_prepare()     # calibrage terrain (DirectML, toute carte graphique)
 
