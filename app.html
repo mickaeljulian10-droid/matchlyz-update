@@ -16958,6 +16958,70 @@ button,select,summary,a,label,.rec,.tag,.addbtn{transition:filter .12s,backgroun
 .rglb svg.rgl{position:absolute;bottom:0;pointer-events:none;overflow:visible}
 #aiwin .aiwtl .phh{top:auto;bottom:0;height:15px;width:13px;margin-left:-5.5px}
 
+/* ===== 30/12 : proportions d'avant le nouveau design (demande de Micka) : petits boutons, une seule ligne en haut, toute la place pour la vidéo ===== */
+:root{--barH:56px}
+.btn,#montage .bar .btn,#aiwin .hd .btn,#anno .bar .tool,#cpLib .cphd button,#cpEd .cphd button,#cpLib .cphd label{height:29px;padding:0 11px!important;font-size:12px!important;gap:6px}
+.btn.sm,#aiwin .tl button{height:27px;min-width:27px;padding:0 9px!important;font-size:12px!important}
+.btn.ro,#aiwin .tl button.ro{width:28px;height:28px;padding:0!important}
+.btn.pl,#aiwin .tl button.pl{width:33px;height:33px}
+select,.mparam select{height:27px!important;font-size:12px!important;padding:0 24px 0 11px!important;background-position:right 9px center!important;background-size:11px!important;text-overflow:ellipsis}
+/* menu du bas : même hauteur qu'avant, avec les noms */
+#bottombar{gap:2px}
+#bottombar button{width:84px;height:52px;gap:3px}
+#bottombar button svg.nic,#bottombar button.on svg.nic{width:17px;height:17px;padding:5.5px;border-radius:9px}
+#bottombar button.on svg.nic{box-shadow:0 0 0 1.5px #0a1210,0 0 0 3px #fff,0 4px 14px var(--k2)}
+#bottombar button:after{font-size:10.5px;line-height:12px}
+#bottombar button[data-hv] svg{outline-width:2px;outline-offset:1px;transform:none}
+/* barre du haut : toujours une seule ligne, les noms longs finissent par « … » */
+.top,#montage .bar,#aiwin .hd,#anno .bar,#ovrl .bar,#live .bar{padding:7px 14px!important;gap:6px}
+.top>*{flex:0 0 auto}
+.top .title{flex:0 1 auto;min-width:70px;max-width:300px;font-size:15px;line-height:1.3;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin:0 4px}
+.top #loadVid:not(.hidden):not([style*=none]){display:block!important;flex:0 1 auto;min-width:80px;max-width:430px;line-height:29px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.top #loadVid .ski{margin-right:6px}
+.top .save{font-size:11.5px;gap:5px;white-space:nowrap}
+#montage .bar b,#ovrl .bar b,#anno .bar b{font-size:15px!important}
+@media (max-width:1120px){.top{flex-wrap:wrap;row-gap:5px}}
+/* centre : commandes compactes */
+.center{gap:6px;padding:0 6px 6px}
+#vidwrap,#aiwin .cvwrap,#mcv{border-radius:12px}
+.center .ctrl{gap:4px;flex-wrap:wrap}.center .ctrl>.btn{flex:none}
+.tc{font-size:16px;min-width:80px}
+.zoombar{font-size:12px;gap:7px}
+.zoombar .btn.sm{height:24px}
+#tlwrap,#mtl,#aiwin .aiwtl{border-radius:12px}
+.lab,.mtrack .tlab{font-size:12px;padding-left:12px}
+/* colonne de gauche : tout (texte, pastille, touche) suit la largeur de la colonne, et un nom sur 2 lignes agrandit son bouton */
+#leftcol{width:206px;container-type:inline-size;padding-left:6px}
+#leftcol .colh{font-size:clamp(12px,7cqw,15px);padding:5px 6px}
+#leftcol .colh select{max-width:62%;min-width:0}
+#tagpane{padding:0}
+#tagpane>div[style*=sticky]{padding:4px 5px!important;gap:5px!important;border-radius:10px}
+#tagpane>div[style*=sticky]:nth-child(2){position:static!important}
+#tagpane>div[style*=sticky] .btn.sm{flex:1 1 0;min-width:0;padding:0 4px!important;font-size:clamp(10px,5.8cqw,12px)!important}
+#tagpane>div[style*=sticky] select{min-width:0!important}
+#leftcol .cat-h{font-size:clamp(10.5px,5.8cqw,12.5px);padding:7px 8px 3px}
+#leftcol .tag,#live .lcol .tag{height:auto;min-height:clamp(22px,12.8cqw,32px);padding:2px 4px 2px 9px;gap:clamp(5px,3.6cqw,9px);margin:0 0 3px;border-radius:12px;box-sizing:border-box}
+#leftcol .tag .nm{flex:1 1 0;min-width:0;font-size:clamp(10px,5.9cqw,14px);line-height:1.14;overflow-wrap:anywhere}
+#leftcol .tag .swatch{width:clamp(6px,4.2cqw,10px);height:clamp(6px,4.2cqw,10px)}
+#leftcol .tag .key{flex:none;min-width:0;width:clamp(15px,9.2cqw,23px);height:clamp(15px,9.2cqw,23px);font-size:clamp(8.5px,5cqw,11.5px)}
+/* colonne de droite : pareil */
+.right{width:270px;container-type:inline-size;padding-right:6px}
+.right .colh{font-size:clamp(12.5px,5.6cqw,15px);padding:6px 8px;white-space:nowrap}
+.right .pane{padding:4px}
+.right .mksbar{padding:5px 6px;gap:4px 6px;border-radius:10px;flex-wrap:wrap}
+.right .mksbar .btn{flex:none;height:25px;padding:0 9px!important;font-size:clamp(10.5px,4.6cqw,12px)!important;gap:4px}
+.right .mksbar .mkselc{font-size:clamp(9.5px,4.1cqw,11px);white-space:nowrap}
+@container (max-width:290px){.right .mksbar .mkselc{order:9;flex:1 0 100%;padding-left:3px}.right .mksbar .mkselc:empty{display:none}}
+.right .cat-h{font-size:clamp(10.5px,4.7cqw,13px);line-height:1.2;padding:5px 6px;gap:6px}
+.right .cat-h>span:last-child{min-width:0;overflow-wrap:anywhere}.right .cat-h>*:not(:last-child){flex:none}
+.right input[type=checkbox]{width:15px!important;height:15px!important}.right input[type=checkbox]:checked:after{left:4px;top:1px;width:3px;height:7px}
+.mk{border-radius:12px;padding:7px 9px}.right .mk .row1{font-size:clamp(11px,4.8cqw,13px);gap:6px}.chip{font-size:10.5px;padding:2px 8px}
+.right .hint{font-size:clamp(10.5px,4.5cqw,12px)}
+.right .selbar{border-radius:14px;padding:9px;margin:0 0 6px;font-size:clamp(10.5px,4.5cqw,12px)}
+#editor .selbar .btn{height:26px;font-size:clamp(10.5px,4.5cqw,12px)!important;padding:0 9px!important}
+.selbar input[type=text],.selbar input:not([type]){padding:6px 11px}
+@media (max-width:1360px){.center .ctrl{gap:3px}.center .ctrl .btn.sm:not(.ro):not(.pl){padding:0 7px!important}.center .ctrl input.vol2{width:42px}.center .tc{font-size:14px;min-width:68px;margin-left:2px}}
+
 </style>
 <script id="mlzDesignJs">
 (()=>{
